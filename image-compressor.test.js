@@ -269,6 +269,33 @@ describe('processFile', () => {
         expect(app.showError).not.toHaveBeenCalled();
     });
 
+    it('drops entries with unsafe paths from ZIP files', async () => {
+        const zip = new JSZip();
+        for (const name of ['a.jpg', 'dir\\b.jpg', '..\\..\\evil.jpg', 'C:\\evil.txt']) zip.file(name, 'x');
+        vi.spyOn(app, 'compressImages').mockResolvedValue();
+
+        await app.processFile(new File([await zip.generateAsync({ type: 'uint8array' })], 'in.zip'));
+
+        expect(Object.keys(app.sourceZip.files)).toEqual(['a.jpg', 'dir\\b.jpg']);
+    });
+
+    it('drops only the unsafe entry when a libarchive path climbs to an existing one', async () => {
+        Archive.open.mockResolvedValue({
+            extractFiles: vi.fn(),
+            getFilesArray: async () => [
+                { file: new File(['good'], 'a.jpg'), path: 'dir/' },
+                { file: new File(['evil'], 'a.jpg'), path: 'dir/../dir/' },
+            ],
+            close: vi.fn(),
+        });
+        vi.spyOn(app, 'compressImages').mockResolvedValue();
+
+        await app.processFile(new File(['x'], 'in.tar'));
+
+        expect(Object.keys(app.sourceZip.files)).toEqual(['dir/', 'dir/a.jpg']);
+        expect(await app.sourceZip.file('dir/a.jpg').async('string')).toBe('good');
+    });
+
     it('loads non-ZIP archives via libarchive', async () => {
         const zip = new JSZip();
         zip.file('b.png', 'png');
@@ -358,14 +385,13 @@ describe('processFile', () => {
 });
 
 describe('loadViaLibarchive', () => {
-    it('copies extracted File entries into a JSZip with normalized paths, skips parent paths and closes the archive', async () => {
+    it('copies extracted File entries into a JSZip with normalized paths and closes the archive', async () => {
         const app = makeCompressor();
         const close = vi.fn();
         Archive.open.mockResolvedValue({
             extractFiles: vi.fn(),
             getFilesArray: async () => [
                 { file: new File(['abc'], 'a.jpg'), path: './dir/' },
-                { file: new File(['evil'], 'a.jpg'), path: 'dir/../dir/' },
                 { file: { name: 'stub' }, path: '' },
             ],
             close,

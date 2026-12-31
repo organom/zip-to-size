@@ -8,7 +8,7 @@ import {
     IMAGE_EXTENSIONS,
     isSupportedArchive,
     isIgnoredPath,
-    hasParentSegment,
+    isUnsafePath,
     normalizePath,
     outputFileName,
     formatFileSize,
@@ -135,6 +135,7 @@ export class ImageCompressor {
             this.sourceZip = file.name.toLowerCase().endsWith('.zip')
                 ? await JSZip.loadAsync(file)
                 : await this.loadViaLibarchive(file);
+            this.removeUnsafeEntries();
 
             await this.extractImageFiles();
 
@@ -152,6 +153,12 @@ export class ImageCompressor {
         }
     }
 
+    removeUnsafeEntries() {
+        for (const name of Object.keys(this.sourceZip.files)) {
+            if (isUnsafePath(name)) this.sourceZip.remove(name);
+        }
+    }
+
     async loadViaLibarchive(file) {
         this.updateProgress(t('extractingArchive'), CONFIG.PROGRESS.EXTRACTING);
         const archive = await withTimeout(Archive.open(file), CONFIG.ARCHIVE_OPEN_TIMEOUT_MS);
@@ -162,8 +169,7 @@ export class ImageCompressor {
             await archive.extractFiles();
             const zip = new JSZip();
             for (const { file: entry, path } of await archive.getFilesArray()) {
-                if (!(entry instanceof File) || hasParentSegment(path)) continue;
-                zip.file(normalizePath(path + entry.name), entry);
+                if (entry instanceof File) zip.file(normalizePath(path + entry.name), entry);
             }
             return zip;
         } finally {

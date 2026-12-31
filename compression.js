@@ -65,8 +65,8 @@ export function isIgnoredPath(filename) {
     return parts.some(part => part === '__MACOSX' || part.startsWith('.'));
 }
 
-export function hasParentSegment(path) {
-    return path.split('/').includes('..');
+export function isUnsafePath(path) {
+    return path.split(/[\\/]/).includes('..') || /^[a-z]:[\\/]/i.test(path);
 }
 
 export function normalizePath(path) {

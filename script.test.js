@@ -14,7 +14,7 @@ import {
     nextRatio,
     normalizePath,
     isWithinTarget,
-    hasParentSegment,
+    isUnsafePath,
     hasStagnated,
     exportQuality,
     iterationProgress,
@@ -221,11 +221,13 @@ describe('isWithinTarget', () => {
     });
 });
 
-describe('hasParentSegment', () => {
-    it('detects .. as a whole path segment only', () => {
-        expect(hasParentSegment('../a.jpg')).toBe(true);
-        expect(hasParentSegment('a/../b.jpg')).toBe(true);
-        expect(hasParentSegment('a../..b/c.jpg')).toBe(false);
+describe('isUnsafePath', () => {
+    it.each(['../a.jpg', 'a/../b.jpg', '..\\..\\a.jpg', 'a\\../b.jpg', 'C:\\a.jpg', 'c:/a.jpg'])('rejects %s', (path) => {
+        expect(isUnsafePath(path)).toBe(true);
+    });
+
+    it.each(['a/b.jpg', 'a\\b.jpg', 'a../..b/c.jpg', 'A: photo.jpg'])('accepts %s', (path) => {
+        expect(isUnsafePath(path)).toBe(false);
     });
 });
 
