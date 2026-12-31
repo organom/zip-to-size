@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import JSZip from 'jszip';
@@ -9,6 +9,7 @@ const PNG_SIGNATURE = '89504e470d0a1a0a';
 const JPEG_SIGNATURE = 'ffd8ff';
 const MAX_COLOR_DIFFERENCE = 10;
 const GRID_SIZE = 8;
+const FONT_URLS = /fonts\.googleapis\.com|\.woff2/;
 
 const fixture = name => fileURLToPath(new URL(`fixtures/${name}`, import.meta.url));
 const hex = (buffer, length) => buffer.subarray(0, length).toString('hex');
@@ -40,7 +41,23 @@ function readImage(page, buffer, type) {
     }, [buffer.toString('base64'), type, GRID_SIZE]);
 }
 
+async function compress(page, file) {
+    await page.locator('#maxSize').fill(String(TARGET_MB));
+    await page.locator('#maxSize').blur();
+    await page.locator('#fileInput').setInputFiles(file);
+    await expect(page.locator('#resultTitle')).toBeVisible({ timeout: 45_000 });
+    await expect(page.locator('#resultTitle')).toHaveText('Compression Complete!');
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#downloadBtn').click();
+    const bytes = await readFile(await (await downloadPromise).path());
+    expect(bytes.length).toBeLessThanOrEqual(TARGET_BYTES);
+    expect(bytes.length).toBeGreaterThanOrEqual(TARGET_BYTES * 0.8);
+    return JSZip.loadAsync(bytes);
+}
+
 test.beforeEach(async ({ page }) => {
+    await page.route(FONT_URLS, route => route.abort());
     await page.goto('./');
 });
 
@@ -53,26 +70,11 @@ for (const [format, file] of [
     ['RAR4', 'sample-rar4.rar'],
     ['RAR5', 'sample-rar5.rar'],
 ]) {
-    test(`compresses a ${format} archive to the target size`, async ({ page }, testInfo) => {
+    test(`compresses a ${format} archive to the target size`, async ({ page }) => {
         const original = await JSZip.loadAsync(await readFile(fixture('sample.zip')));
         const originalBytes = name => original.file(name).async('nodebuffer');
 
-        await page.locator('#maxSize').fill(String(TARGET_MB));
-        await page.locator('#maxSize').blur();
-        await page.locator('#fileInput').setInputFiles(fixture(file));
-        await expect(page.locator('#resultTitle')).toBeVisible({ timeout: 45_000 });
-        await expect(page.locator('#resultTitle')).toHaveText('Compression Complete!');
-
-        const downloadPromise = page.waitForEvent('download');
-        await page.locator('#downloadBtn').click();
-        const outputPath = testInfo.outputPath('output.zip');
-        await (await downloadPromise).saveAs(outputPath);
-
-        const { size } = await stat(outputPath);
-        expect(size).toBeLessThanOrEqual(TARGET_BYTES);
-        expect(size).toBeGreaterThanOrEqual(TARGET_BYTES * 0.8);
-
-        const output = await JSZip.loadAsync(await readFile(outputPath));
+        const output = await compress(page, fixture(file));
         const outputBytes = name => output.file(name).async('nodebuffer');
         const names = Object.values(output.files).filter(entry => !entry.dir).map(entry => entry.name).sort();
         expect(names).toEqual(['animated.gif', 'notes.txt', 'photo-1.jpg', 'photo-2.jpg', 'still.png', 'sub/picture.png']);
@@ -97,3 +99,11 @@ for (const [format, file] of [
         }
     });
 }
+
+test('reaches the target size when one photo dominates the archive', async ({ page }) => {
+    const archive = await JSZip.loadAsync(await readFile(fixture('sample.zip')));
+    archive.remove('photo-2.jpg');
+    const buffer = await archive.generateAsync({ type: 'nodebuffer' });
+
+    await compress(page, { name: 'one-photo.zip', mimeType: 'application/zip', buffer });
+});

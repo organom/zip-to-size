@@ -133,12 +133,12 @@ export function nextRatio(ratio, zipSize, targetZipSizeBytes) {
     return clampRatio(ratio * (zipSize > targetZipSizeBytes ? CONFIG.RATIO_DECREASE : CONFIG.RATIO_INCREASE));
 }
 
-// Files larger than average get a more aggressive per-file ratio so they
-// shrink toward the average first; smaller files get a gentler ratio.
-// Once sizes are roughly equal the per-file ratio converges to the global one.
+// Files larger than average get a more aggressive per-file ratio; smaller files
+// get the global one. The lower the global ratio, the stronger the effect;
+// at the maximum ratio of 1 every file gets the global one.
 export function perFileRatio(ratio, avgSize, originalSize) {
     const sizeRatio = avgSize / originalSize; // < 1 for big files, > 1 for small
-    return Math.min(ratio, ratio * sizeRatio);
+    return Math.min(ratio, ratio * (ratio + (1 - ratio) * sizeRatio));
 }
 
 export function exportQuality(mimeType, ratio) {

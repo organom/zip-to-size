@@ -874,7 +874,7 @@ describe('compressAllImages', () => {
 
         await app.compressAllImages(0.6);
 
-        expect(compress.mock.calls[0][1]).toBeCloseTo(0.4);
+        expect(compress.mock.calls[0][1]).toBeCloseTo(0.52);
         expect(compress.mock.calls[1][1]).toBeCloseTo(0.6);
     });
 

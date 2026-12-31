@@ -320,7 +320,16 @@ describe('perFileRatio', () => {
     });
 
     it('is more aggressive for files larger than average', () => {
-        expect(perFileRatio(0.5, 1000, 2000)).toBe(0.25);
+        expect(perFileRatio(0.5, 1000, 2000)).toBe(0.375);
+    });
+
+    it('is less aggressive for larger files the higher the global ratio', () => {
+        const relative = [0.1, 0.5, 0.9].map(ratio => perFileRatio(ratio, 1000, 10000) / ratio);
+        expect(relative).toEqual([expect.closeTo(0.19), expect.closeTo(0.55), expect.closeTo(0.91)]);
+    });
+
+    it('lets even the largest file reach the maximum ratio', () => {
+        expect(perFileRatio(1, 1000, 100000)).toBe(1);
     });
 
     it('never exceeds the global ratio for smaller files', () => {
