@@ -41,8 +41,27 @@ jobs:
           mkdir _site
           cp index.html styles.css script.js i18n.js storage.js compression.js image-compressor.js \
              libarchive.js libarchive.wasm worker-bundle.js LICENSE _site/
+      - name: Set version
+        run: |
+          version="0.0.$GITHUB_RUN_NUMBER"
+          sed -i "s|name=\"app-version\" content=\"[^\"]*\"|name=\"app-version\" content=\"$version\"|" _site/index.html
+          grep -q "content=\"$version\"" _site/index.html
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  tag:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Tag deployed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v0.0.$GITHUB_RUN_NUMBER"
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent ||
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" --silent

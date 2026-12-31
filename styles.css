@@ -4,6 +4,7 @@
     --primary-dark: #4f46e5;
     --secondary-color: #f1f5f9;
     --accent-color: #10b981;
+    --warning-color: #f59e0b;
     --text-primary: #1e293b;
     --text-secondary: #64748b;
     --text-light: #94a3b8;
@@ -457,6 +458,10 @@ body {
     font-size: 4rem;
     color: var(--accent-color);
     animation: pulse 2s infinite;
+}
+
+.result-icon .fa-exclamation-triangle {
+    color: var(--warning-color);
 }
 
 @keyframes pulse {

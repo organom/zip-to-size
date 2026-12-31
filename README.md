@@ -12,7 +12,8 @@ Initial commit generated in Manus (https://manus.ai) and improved upon mainly wi
 - **Client-side Processing**: All compression happens in your browser - no server uploads required
 - **Multi-format Archive Support**: Upload ZIP, RAR, 7z, TAR, GZ, BZ2, XZ archives containing images
 - **Smart Compression**: Iteratively adjusts image dimensions and quality to fit within the target ZIP size (converges to 80–100% of target); larger-than-average files are compressed more aggressively
-- **Format Preservation**: Maintains original file formats (JPEG, PNG, WebP). GIF and BMP are converted to PNG (Canvas API limitation)
+- **Format Preservation**: Maintains original file formats (JPEG, PNG, WebP). BMP and still GIF images are converted to PNG (Canvas API limitation) and renamed to `.png`; animated GIFs are left untouched
+- **Other Files Kept**: Non-image files stay in the archive, and their size counts toward the target
 - **Always outputs ZIP**: Output is always a standard ZIP file named `<original>-compressed.zip`
 - **Modern UI**: Clean, responsive design with smooth animations
 - **Real-time Progress**: Live progress tracking and compression statistics
@@ -27,6 +28,7 @@ The application is deployed and available at: **https://ricardo.heptasoft.com/zi
 - **Frontend**: HTML5, CSS3, JavaScript (ES6+)
 - **Libraries**: 
   - JSZip for ZIP input and output
+  - omggif for telling animated GIFs from still ones
   - libarchive.js (WebAssembly) for reading RAR, 7z, TAR and other formats
   - Canvas API for image compression
   - Font Awesome for icons
@@ -47,19 +49,19 @@ The application is deployed and available at: **https://ricardo.heptasoft.com/zi
 The tool uses an iterative convergence approach:
 
 1. **Extraction**: Reads all images from the archive and records their sizes
-2. **Skip check**: If images already fit the target, re-zips at max compression and finishes immediately
-3. **Initial ratio**: Calculates a starting compression ratio (`target size / total image size`)
+2. **Skip check**: If the images total at most 85% of the space left by the other files and the re-zipped archive fits the target, uses it as is: re-zips at max compression and finishes immediately
+3. **Initial ratio**: Calculates a starting compression ratio (`85% of (target size - other files) / total image size`)
 4. **Iterative passes**: Each pass compresses every image — scaling dimensions by `sqrt(ratio)` and adjusting JPEG/WebP quality proportionally — with larger-than-average files receiving a more aggressive per-file ratio to equalize sizes first; then test-zips the result and checks its size
-5. **Ratio adjustment**: If the result is over target, the ratio is reduced by 15%; if under, it is increased by 10%, never past the original image size
-6. **Convergence**: The loop stops when the result lands between 80–100% of target, when the size changes by less than 0.1% for 3 consecutive iterations, after 3 consecutive failed iterations, or after 50 iterations
-7. **Final assembly**: Re-zips the best result at maximum compression level
+5. **Ratio adjustment**: If the result is over target, the ratio is reduced by 15%; if under, it is increased by 10%, never past the original image size. Images are not shrunk below 50 px and never enlarged
+6. **Convergence**: The loop stops when the result lands between 80–100% of the space left for images, when the ratio reaches its limit (5% or 100%), after 3 consecutive failed iterations, or after 50 iterations
+7. **Final assembly**: Adds the non-image files and animated GIFs, and re-zips the best result at maximum compression level. If it is still over the target, the result screen shows a warning and the ZIP can be downloaded anyway
 
 ### Supported Formats
 
 - **Archive input**: ZIP, RAR (v4/v5), 7z, TAR, GZ, BZ2, XZ and more (via libarchive WebAssembly)
 - **Archive output**: always ZIP (`<original>-compressed.zip`)
 - **Image formats (input)**: JPEG, PNG, GIF, BMP, WebP
-- **Image formats (output)**: JPEG, PNG, WebP preserved as-is; GIF and BMP converted to PNG
+- **Image formats (output)**: JPEG, PNG, WebP preserved as-is; BMP and still GIF converted to PNG; animated GIF untouched
 
 ## 🎨 Design Features
 
@@ -79,7 +81,7 @@ The tool uses an iterative convergence approach:
 - **100% Client-side**: No files are uploaded to any server
 - **Local Processing**: All compression happens in your browser
 - **No Data Collection**: No user data is stored or transmitted
-- **Secure**: Works entirely offline after initial page load (JSZip, Font Awesome and Google Fonts are loaded from CDNs)
+- **Secure**: Works entirely offline after initial page load (JSZip, omggif, Font Awesome and Google Fonts are loaded from CDNs)
 
 ## 📱 Browser Compatibility
 
@@ -100,6 +102,8 @@ This is a static website that can be hosted on:
 
 Simply upload the files to your hosting provider - no server configuration required.
 
+Pushing to `main` deploys to GitHub Pages. CI sets the version to `0.0.<run number>` and tags the deployed commit with it.
+
 ## 🧪 Testing
 
 Install dependencies and run the test suite:
@@ -117,7 +121,7 @@ npm run test:coverage   # with coverage report
 ```
 
 The suite includes:
-- **Unit tests** (`script.test.js`, `i18n.test.js`) — pure logic: formatting, path filtering, best-result selection, translations
+- **Unit tests** (`compression.test.js`, `i18n.test.js`) — pure logic: formatting, path filtering, best-result selection, translations
 - **DOM tests** (`image-compressor.test.js`, `script.dom.test.js`) — archive loading, compression loop, UI state, theme, language, shortcuts
 - **Integration tests** (`compression.integration.test.js`) — full compression loop against a real ZIP, asserting the final size lands within 80–100% of the target
 
@@ -136,14 +140,13 @@ zip-to-size/
 ├── worker-bundle.js                    # libarchive WebWorker bundle (local copy)
 ├── libarchive.wasm                     # libarchive WebAssembly binary (local copy)
 ├── test-helpers.js                     # Shared test setup, loads index.html
-├── script.test.js                      # Pure logic unit tests (Vitest + jsdom)
+├── compression.test.js                 # Pure logic unit tests (Vitest + jsdom)
 ├── image-compressor.test.js            # ImageCompressor tests
 ├── script.dom.test.js                  # UI bootstrap tests
 ├── i18n.test.js                        # Translation key parity tests
 ├── compression.integration.test.js     # Integration tests
 ├── vitest.config.js                    # Vitest configuration
 ├── package.json                        # Node dependencies (dev/test only)
-├── .githooks/pre-push                  # Version bump hook
 └── README.md                           # This file
 ```
 
@@ -164,6 +167,7 @@ This project is open source and available under the GNU General Public License v
 ## 🙏 Acknowledgments
 
 - JSZip library for ZIP input and output
+- omggif library for reading GIF frames
 - libarchive.js for multi-format archive reading (WebAssembly port of libarchive)
 - Font Awesome for beautiful icons
 - Google Fonts for the Inter typeface

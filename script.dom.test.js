@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import JSZip from 'jszip';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { loadIndexHtml } from './test-helpers.js';
@@ -57,6 +60,17 @@ describe('bootstrap', () => {
         $('appVersion').textContent = '';
         document.dispatchEvent(new Event('DOMContentLoaded'));
         expect($('appVersion').textContent).toBe('');
+    });
+});
+
+describe('CDN scripts', () => {
+    it.each([['jszip', 'dist/jszip.min.js'], ['omggif', 'omggif.js']])('loads the installed version of %s', (name, file) => {
+        loadIndexHtml();
+        const dir = join(import.meta.dirname, 'node_modules', name);
+        const { version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+        const integrity = `sha512-${createHash('sha512').update(readFileSync(join(dir, file))).digest('base64')}`;
+        const script = document.querySelector(`script[integrity="${integrity}"]`);
+        expect(script?.src).toMatch(new RegExp(`/${name}[@/]${version.replaceAll('.', '\\.')}/`));
     });
 });
 

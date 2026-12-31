@@ -8,7 +8,7 @@ export default [
         languageOptions: {
             ecmaVersion: 'latest',
             sourceType: 'module',
-            globals: { ...globals.browser, JSZip: 'readonly' },
+            globals: { ...globals.browser, JSZip: 'readonly', GifReader: 'readonly' },
         },
     },
     {

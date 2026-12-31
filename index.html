@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="app-version" content="0.0.24">
+    <meta name="app-version" content="0.0.0-dev">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ZipToSize - Compress images inside any archive to a target size</title>
     <link rel="stylesheet" href="styles.css">
@@ -96,10 +96,10 @@
             <div class="result-section" id="resultSection" style="display: none;">
                 <div class="result-card">
                     <div class="result-icon">
-                        <i class="fas fa-check-circle"></i>
+                        <i class="fas fa-check-circle" id="resultIcon"></i>
                     </div>
-                    <h2 data-i18n="compressionComplete">Compression Complete!</h2>
-                    <p data-i18n="successMsg">Your images have been successfully compressed</p>
+                    <h2 id="resultTitle" data-i18n="compressionComplete">Compression Complete!</h2>
+                    <p id="resultMessage" data-i18n="successMsg">Your images have been successfully compressed</p>
 
                     <div class="result-stats">
                         <div class="result-stat">
@@ -132,6 +132,7 @@
     </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.2/jszip.min.js" integrity="sha512-/ICos1xr6gGjsbC2d7Z6D0hmKAnNbkCv5Pp803Q75xgHowbEcgI4CVOHMHUux/ZorCuod6dzuJOjfNoCKV0tRw==" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/omggif@1.0.10/omggif.js" integrity="sha512-5zJGnwZocymboyQ8xiq4CTZc/hgrQxUfPuVT/Tu0/RO5OAaojgf8jGyXEJlRXt0cZ4tthc3gAoer0ln4cUcOyA==" crossorigin="anonymous"></script>
     <script type="module" src="script.js"></script>
 </body>
 </html>

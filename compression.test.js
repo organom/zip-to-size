@@ -7,7 +7,10 @@ import {
     formatFileSize,
     isIgnoredPath,
     trackBestResult,
-    clampDimensions,
+    outputDimensions,
+    fileExtension,
+    uniquePngName,
+    pathWithParents,
     outputFileName,
     perFileRatio,
     initialRatio,
@@ -16,7 +19,6 @@ import {
     isWithinTarget,
     isUnsafePath,
     stripRoot,
-    hasStagnated,
     exportQuality,
     iterationProgress,
     isSupportedArchive,
@@ -160,32 +162,53 @@ describe('trackBestResult', () => {
     });
 });
 
-// ─── clampDimensions ─────────────────────────────────────────────────────────
+// ─── outputDimensions ─────────────────────────────────────────────────────────
 
-describe('clampDimensions', () => {
-    it('keeps dimensions within bounds unchanged', () => {
-        expect(clampDimensions(800, 600)).toEqual({ w: 800, h: 600 });
+describe('outputDimensions', () => {
+    it('scales both sides by sqrt(ratio)', () => {
+        expect(outputDimensions(800, 600, 0.25)).toEqual({ w: 400, h: 300 });
+        expect(outputDimensions(800, 600, 1)).toEqual({ w: 800, h: 600 });
     });
 
-    it('caps landscape width at MAX_DIMENSION keeping aspect', () => {
-        expect(clampDimensions(4096, 2048)).toEqual({ w: CONFIG.MAX_DIMENSION, h: 1024 });
+    it('caps the longest side at MAX_DIMENSION', () => {
+        expect(outputDimensions(4096, 2048, 1)).toEqual({ w: CONFIG.MAX_DIMENSION, h: 1024 });
+        expect(outputDimensions(1000, 4000, 1)).toEqual({ w: 512, h: CONFIG.MAX_DIMENSION });
     });
 
-    it('caps portrait height at MAX_DIMENSION keeping aspect', () => {
-        expect(clampDimensions(1000, 4000)).toEqual({ w: 512, h: CONFIG.MAX_DIMENSION });
+    it('does not shrink the shortest side below MIN_DIMENSION', () => {
+        expect(outputDimensions(400, 200, 0.01)).toEqual({ w: 100, h: CONFIG.MIN_DIMENSION });
+        expect(outputDimensions(200, 400, 0.01)).toEqual({ w: CONFIG.MIN_DIMENSION, h: 100 });
     });
 
-    it('raises landscape height to MIN_DIMENSION keeping aspect', () => {
-        expect(clampDimensions(40, 20)).toEqual({ w: 100, h: CONFIG.MIN_DIMENSION });
+    it.each([[16, 16], [40, 20], [1000, 30], [50, 50]])('keeps a %i×%i image at its size', (width, height) => {
+        expect(outputDimensions(width, height, 0.05)).toEqual({ w: width, h: height });
     });
 
-    it('raises dimensions when only one side is below MIN_DIMENSION', () => {
-        expect(clampDimensions(100, 25)).toEqual({ w: 200, h: CONFIG.MIN_DIMENSION });
-        expect(clampDimensions(25, 100)).toEqual({ w: CONFIG.MIN_DIMENSION, h: 200 });
+    it('stays within bounds for extreme aspect ratios', () => {
+        expect(outputDimensions(100000, 10, 0.5)).toEqual({ w: CONFIG.MAX_DIMENSION, h: 1 });
+        expect(outputDimensions(10, 100000, 0.5)).toEqual({ w: 1, h: CONFIG.MAX_DIMENSION });
+    });
+});
+
+describe('fileExtension', () => {
+    it('returns the lowercased last extension', () => {
+        expect(fileExtension('a.b/İzmir.JPG')).toBe('.jpg');
+    });
+});
+
+describe('pathWithParents', () => {
+    it('lists the path and every folder above it', () => {
+        expect(pathWithParents('a/b/c.jpg')).toEqual(['a', 'a/b', 'a/b/c.jpg']);
+    });
+});
+
+describe('uniquePngName', () => {
+    it('replaces the extension', () => {
+        expect(uniquePngName('dir/a.b.BMP', new Set())).toBe('dir/a.b.png');
     });
 
-    it('raises portrait width to MIN_DIMENSION keeping aspect', () => {
-        expect(clampDimensions(20, 40)).toEqual({ w: CONFIG.MIN_DIMENSION, h: 100 });
+    it('avoids taken names, ignoring case', () => {
+        expect(uniquePngName('A.gif', new Set(['a.png', 'a-1.png']))).toBe('A-2.png');
     });
 });
 
@@ -227,7 +250,7 @@ describe('isUnsafePath', () => {
         expect(isUnsafePath(path)).toBe(true);
     });
 
-    it.each(['a/b.jpg', 'a\\b.jpg', 'a../..b/c.jpg', 'A: photo.jpg'])('accepts %s', (path) => {
+    it.each(['a/b.jpg', 'a\\b.jpg', 'a../..b/c.jpg', 'A: photo.jpg', 'dir/ab:c.jpg'])('accepts %s', (path) => {
         expect(isUnsafePath(path)).toBe(false);
     });
 });
@@ -257,16 +280,6 @@ describe('exportQuality', () => {
 describe('iterationProgress', () => {
     it('grows per iteration up to the maximum', () => {
         expect([0, 1, 8, 9, 49].map(iterationProgress)).toEqual([10, 18, 74, 80, 80]);
-    });
-});
-
-describe('hasStagnated', () => {
-    it('is true only below a 0.1% change in either direction', () => {
-        expect([1000.9, 999.1, 1001.1, 998.9].map(size => hasStagnated(size, 1000))).toEqual([true, true, false, false]);
-    });
-
-    it('is false on the first iteration', () => {
-        expect(hasStagnated(1000, Infinity)).toBe(false);
     });
 });
 

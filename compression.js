@@ -21,8 +21,6 @@ export const CONFIG = {
     ZIP_TEST_LEVEL: 6,
     ZIP_FINAL_LEVEL: 9,
     MAX_ITERATIONS: 50,
-    STAGNATION_THRESHOLD: 0.001,
-    MAX_STAGNANT_ITERATIONS: 3,
     MAX_CONSECUTIVE_FAILURES: 3,
     PROGRESS: {
         EXTRACTING: 2,
@@ -34,6 +32,8 @@ export const CONFIG = {
         COMPLETE: 100,
     },
 };
+
+export const MIN_ZIP_DATE = new Date(Date.UTC(1980, 0, 1));
 
 export const BYTES_PER_MB = 1024 * 1024;
 
@@ -49,6 +49,8 @@ export const MIME_TYPES = {
     '.gif': 'image/png',
     '.bmp': 'image/png',
 };
+
+export const PNG_CONVERTED_EXTENSIONS = new Set(['.gif', '.bmp']);
 
 export const IMAGE_EXTENSIONS = new Set(Object.keys(MIME_TYPES));
 
@@ -81,6 +83,22 @@ export function outputFileName(inputName) {
     const dot = inputName.lastIndexOf('.');
     const base = dot === -1 ? inputName : inputName.substring(0, dot);
     return `${base}-compressed.zip`;
+}
+
+export function fileExtension(filename) {
+    return filename.substring(filename.lastIndexOf('.')).toLowerCase();
+}
+
+export function pathWithParents(path) {
+    const parts = path.split('/');
+    return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
+}
+
+export function uniquePngName(filename, takenNames) {
+    const base = filename.substring(0, filename.lastIndexOf('.'));
+    let name = `${base}.png`;
+    for (let n = 1; takenNames.has(name.toLowerCase()); n++) name = `${base}-${n}.png`;
+    return name;
 }
 
 export function formatFileSize(bytes) {
@@ -139,11 +157,6 @@ export function isWithinTarget(zipSize, targetZipSizeBytes) {
     return relativeSize >= CONFIG.ACCEPTABLE_LOW && relativeSize <= CONFIG.ACCEPTABLE_HIGH;
 }
 
-// Size stopped changing (oscillation / floor reached)
-export function hasStagnated(zipSize, prevSize) {
-    return Math.abs(zipSize - prevSize) / Math.max(prevSize, 1) < CONFIG.STAGNATION_THRESHOLD;
-}
-
 // Prefer the largest result that fits the target, else the smallest that does not
 export function trackBestResult(best, candidate, targetZipSizeBytes) {
     const fits = candidate.zipSize <= targetZipSizeBytes;
@@ -154,17 +167,14 @@ export function trackBestResult(best, candidate, targetZipSizeBytes) {
     return isBetter ? candidate : best;
 }
 
-export function clampDimensions(width, height) {
-    const aspect = width / height;
-    if (width > CONFIG.MAX_DIMENSION || height > CONFIG.MAX_DIMENSION) {
-        return aspect > 1
-            ? { w: CONFIG.MAX_DIMENSION, h: Math.floor(CONFIG.MAX_DIMENSION / aspect) }
-            : { w: Math.floor(CONFIG.MAX_DIMENSION * aspect), h: CONFIG.MAX_DIMENSION };
-    }
-    if (width < CONFIG.MIN_DIMENSION || height < CONFIG.MIN_DIMENSION) {
-        return aspect > 1
-            ? { w: Math.floor(CONFIG.MIN_DIMENSION * aspect), h: CONFIG.MIN_DIMENSION }
-            : { w: CONFIG.MIN_DIMENSION, h: Math.floor(CONFIG.MIN_DIMENSION / aspect) };
-    }
-    return { w: width, h: height };
+export function outputDimensions(width, height, ratio) {
+    const scale = Math.min(
+        1,
+        CONFIG.MAX_DIMENSION / Math.max(width, height),
+        Math.max(Math.sqrt(ratio), CONFIG.MIN_DIMENSION / Math.min(width, height)),
+    );
+    return {
+        w: Math.max(1, Math.round(width * scale)),
+        h: Math.max(1, Math.round(height * scale)),
+    };
 }

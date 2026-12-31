@@ -101,7 +101,7 @@ describe('compressImages — convergence', () => {
 
         const app = makeCompressor(targetMB);
         app.sourceZip = await JSZip.loadAsync(zipArrayBuffer);
-        await app.extractImageFiles();
+        await app.extractFiles();
         await app.compressImages();
 
         const finalSize = app.finalZipBlob.size;
@@ -117,7 +117,7 @@ describe('compressImages — convergence', () => {
 
         const app = makeCompressor(targetMB);
         app.sourceZip = await JSZip.loadAsync(zipArrayBuffer);
-        await app.extractImageFiles();
+        await app.extractFiles();
         await app.compressImages();
 
         const finalSize = app.finalZipBlob.size;
@@ -132,7 +132,7 @@ describe('compressImages — convergence', () => {
 
         const app = makeCompressor(targetMB);
         app.sourceZip = await JSZip.loadAsync(zipArrayBuffer);
-        await app.extractImageFiles();
+        await app.extractFiles();
         const findBestZip = vi.spyOn(app, 'findBestZip');
         await app.compressImages();
 
