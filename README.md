@@ -102,7 +102,7 @@ This is a static website that can be hosted on:
 
 Simply upload the files to your hosting provider - no server configuration required.
 
-Pushing to `main` deploys to GitHub Pages. CI sets the version to `0.0.<run number>` and tags the deployed commit with it.
+Pushing to `main` deploys to GitHub Pages. CI sets the version to `0.0.<run number>` and tags the deployed commit with it, after running the end-to-end tests against the live site.
 
 ## 🧪 Testing
 
@@ -118,12 +118,15 @@ Other test commands:
 ```bash
 npm run test:watch      # watch mode
 npm run test:coverage   # with coverage report
+npx playwright install chromium firefox  # once, downloads the test browsers
+npm run test:e2e        # end-to-end tests in Chromium and Firefox (needs Python 3)
 ```
 
 The suite includes:
 - **Unit tests** (`compression.test.js`, `i18n.test.js`) — pure logic: formatting, path filtering, best-result selection, translations
 - **DOM tests** (`image-compressor.test.js`, `script.dom.test.js`) — archive loading, compression loop, UI state, theme, language, shortcuts
 - **Integration tests** (`compression.integration.test.js`) — full compression loop against a real ZIP, asserting the final size lands within 80–100% of the target
+- **End-to-end tests** (`e2e/archives.spec.js`) — ZIP, RAR4 and RAR5 archives compressed and downloaded in real browsers; run separately with `npm run test:e2e`
 
 ## 📁 Project Structure
 
@@ -145,7 +148,9 @@ zip-to-size/
 ├── script.dom.test.js                  # UI bootstrap tests
 ├── i18n.test.js                        # Translation key parity tests
 ├── compression.integration.test.js     # Integration tests
+├── e2e/                                # Playwright end-to-end tests and sample archives
 ├── vitest.config.js                    # Vitest configuration
+├── playwright.config.js                # Playwright configuration
 ├── package.json                        # Node dependencies (dev/test only)
 └── README.md                           # This file
 ```

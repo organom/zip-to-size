@@ -7,9 +7,19 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SITE_FILES: >-
+    styles.css script.js i18n.js storage.js compression.js image-compressor.js
+    libarchive.js libarchive.wasm worker-bundle.js
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -20,8 +30,21 @@ jobs:
       - run: npm run lint
       - run: npm test
 
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox
+      - run: npm run test:e2e
+
   deploy:
-    needs: test
+    needs: [test, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -31,6 +54,8 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     concurrency:
       group: pages
       cancel-in-progress: false
@@ -39,8 +64,8 @@ jobs:
       - name: Collect site files
         run: |
           mkdir _site
-          cp index.html styles.css script.js i18n.js storage.js compression.js image-compressor.js \
-             libarchive.js libarchive.wasm worker-bundle.js LICENSE _site/
+          read -ra files <<< "$SITE_FILES"
+          cp index.html LICENSE "${files[@]}" _site/
       - name: Set version
         run: |
           version="0.0.$GITHUB_RUN_NUMBER"
@@ -52,8 +77,41 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v5
 
-  tag:
+  live:
     needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Wait for the new version
+        env:
+          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+        run: |
+          fetch() { curl -fsS --compressed --max-time 10 "$PAGE_URL$1"; }
+          is_live() {
+            [[ "$(fetch "")" == *"content=\"0.0.$GITHUB_RUN_NUMBER\""* ]] || return 1
+            for file in $SITE_FILES; do
+              fetch "$file" | cmp -s - "$file" || return 1
+            done
+          }
+          for _ in $(seq 66); do
+            is_live && exit 0
+            sleep 10
+          done
+          exit 1
+      - name: Test the live site
+        env:
+          BASE_URL: ${{ needs.deploy.outputs.page_url }}
+        run: EXPECTED_VERSION="0.0.$GITHUB_RUN_NUMBER" npm run test:e2e -- --project=chromium
+
+  tag:
+    needs: live
     runs-on: ubuntu-latest
     permissions:
       contents: write
