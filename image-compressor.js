@@ -9,6 +9,7 @@ import {
     isSupportedArchive,
     isIgnoredPath,
     isUnsafePath,
+    stripRoot,
     normalizePath,
     outputFileName,
     formatFileSize,
@@ -135,7 +136,7 @@ export class ImageCompressor {
             this.sourceZip = file.name.toLowerCase().endsWith('.zip')
                 ? await JSZip.loadAsync(file)
                 : await this.loadViaLibarchive(file);
-            this.removeUnsafeEntries();
+            this.sanitizeEntryNames();
 
             await this.extractImageFiles();
 
@@ -153,9 +154,13 @@ export class ImageCompressor {
         }
     }
 
-    removeUnsafeEntries() {
-        for (const name of Object.keys(this.sourceZip.files)) {
-            if (isUnsafePath(name)) this.sourceZip.remove(name);
+    sanitizeEntryNames() {
+        const { files } = this.sourceZip;
+        for (const [name, entry] of Object.entries(files)) {
+            const safeName = stripRoot(name);
+            if (safeName === name && !isUnsafePath(name)) continue;
+            delete files[name];
+            if (safeName && !isUnsafePath(safeName)) files[safeName] ??= entry;
         }
     }
 

@@ -271,12 +271,27 @@ describe('processFile', () => {
 
     it('drops entries with unsafe paths from ZIP files', async () => {
         const zip = new JSZip();
-        for (const name of ['a.jpg', 'dir\\b.jpg', '..\\..\\evil.jpg', 'C:\\evil.txt']) zip.file(name, 'x');
+        for (const name of ['a.jpg', 'dir\\b.jpg', 'A: photo.jpg', '..\\..\\evil.jpg', 'C:\\evil.txt', 'C:evil.jpg']) zip.file(name, 'x');
         vi.spyOn(app, 'compressImages').mockResolvedValue();
 
         await app.processFile(new File([await zip.generateAsync({ type: 'uint8array' })], 'in.zip'));
 
-        expect(Object.keys(app.sourceZip.files)).toEqual(['a.jpg', 'dir\\b.jpg']);
+        expect(Object.keys(app.sourceZip.files)).toEqual(['a.jpg', 'dir\\b.jpg', 'A: photo.jpg']);
+    });
+
+    it('makes rooted ZIP entries relative without replacing existing ones', async () => {
+        const zip = new JSZip();
+        for (const name of ['/a.jpg', 'a.jpg', '/dir/b.jpg', '\\c.jpg', '\\\\host\\share\\d.jpg', '/C:/evil.jpg']) zip.file(name, `data of ${name}`);
+        vi.spyOn(app, 'compressImages').mockResolvedValue();
+
+        await app.processFile(new File([await zip.generateAsync({ type: 'uint8array' })], 'in.zip'));
+        const output = await JSZip.loadAsync(await app.sourceZip.generateAsync({ type: 'uint8array' }));
+
+        const names = Object.keys(output.files).filter(name => !output.files[name].dir);
+        expect(names.sort()).toEqual(['a.jpg', 'c.jpg', 'dir/b.jpg', 'host\\share\\d.jpg']);
+        expect(await output.file('a.jpg').async('string')).toBe('data of a.jpg');
+        expect(await output.file('dir/b.jpg').async('string')).toBe('data of /dir/b.jpg');
+        expect(app.imageFiles.map(f => f.name).sort()).toEqual(['a.jpg', 'c.jpg', 'dir/b.jpg', 'host\\share\\d.jpg']);
     });
 
     it('drops only the unsafe entry when a libarchive path climbs to an existing one', async () => {

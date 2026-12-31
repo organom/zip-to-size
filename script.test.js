@@ -15,6 +15,7 @@ import {
     normalizePath,
     isWithinTarget,
     isUnsafePath,
+    stripRoot,
     hasStagnated,
     exportQuality,
     iterationProgress,
@@ -222,7 +223,7 @@ describe('isWithinTarget', () => {
 });
 
 describe('isUnsafePath', () => {
-    it.each(['../a.jpg', 'a/../b.jpg', '..\\..\\a.jpg', 'a\\../b.jpg', 'C:\\a.jpg', 'c:/a.jpg'])('rejects %s', (path) => {
+    it.each(['../a.jpg', 'a/../b.jpg', '..\\..\\a.jpg', 'a\\../b.jpg', 'C:\\a.jpg', 'c:/a.jpg', 'C:a.jpg'])('rejects %s', (path) => {
         expect(isUnsafePath(path)).toBe(true);
     });
 
@@ -266,6 +267,12 @@ describe('hasStagnated', () => {
 
     it('is false on the first iteration', () => {
         expect(hasStagnated(1000, Infinity)).toBe(false);
+    });
+});
+
+describe('stripRoot', () => {
+    it.each([['/a/b.jpg', 'a/b.jpg'], ['\\a.jpg', 'a.jpg'], ['\\\\host\\share\\a.jpg', 'host\\share\\a.jpg'], ['a/b.jpg', 'a/b.jpg']])('turns %s into %s', (path, expected) => {
+        expect(stripRoot(path)).toBe(expected);
     });
 });
 

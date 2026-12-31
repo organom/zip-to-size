@@ -66,7 +66,11 @@ export function isIgnoredPath(filename) {
 }
 
 export function isUnsafePath(path) {
-    return path.split(/[\\/]/).includes('..') || /^[a-z]:[\\/]/i.test(path);
+    return path.split(/[\\/]/).includes('..') || /^[a-z]:(?! )/i.test(path);
+}
+
+export function stripRoot(path) {
+    return path.replace(/^[\\/]+/, '');
 }
 
 export function normalizePath(path) {
