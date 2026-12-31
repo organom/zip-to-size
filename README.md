@@ -118,8 +118,8 @@ Other test commands:
 ```bash
 npm run test:watch      # watch mode
 npm run test:coverage   # with coverage report
-npx playwright install chromium firefox  # once, downloads the test browsers
-npm run test:e2e        # end-to-end tests in Chromium and Firefox (needs Python 3)
+npx playwright install chromium firefox webkit  # once, downloads the test browsers
+npm run test:e2e        # end-to-end tests in Chromium, Firefox and WebKit (needs Python 3)
 ```
 
 The suite includes:
