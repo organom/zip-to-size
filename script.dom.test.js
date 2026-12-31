@@ -1,11 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import JSZip from 'jszip';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { loadIndexHtml } from './test-helpers.js';
 
 vi.mock('./libarchive.js', () => ({ Archive: { init: () => {}, open: vi.fn() } }));
-
-const INDEX_HTML = readFileSync(join(import.meta.dirname, 'index.html'), 'utf8');
 
 let registered = [];
 
@@ -24,7 +21,7 @@ async function boot({ theme = null, lang = null, prefersDark = false, language =
     if (lang !== null) localStorage.setItem('ziptosize-lang', lang);
     vi.spyOn(navigator, 'language', 'get').mockReturnValue(language);
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: prefersDark })));
-    document.documentElement.innerHTML = new DOMParser().parseFromString(INDEX_HTML, 'text/html').documentElement.innerHTML;
+    loadIndexHtml();
     delete document.documentElement.dataset.theme;
     track(document);
     track(window);
@@ -101,6 +98,21 @@ describe('theme', () => {
     });
 });
 
+describe('blocked localStorage', () => {
+    it('still boots and switches theme and language', async () => {
+        const denied = () => { throw new DOMException('denied', 'SecurityError'); };
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        localStorage.clear();
+        vi.spyOn(Storage.prototype, 'getItem').mockImplementation(denied);
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(denied);
+        await boot({ prefersDark: true });
+        expect(document.documentElement.dataset.theme).toBe('dark');
+
+        document.querySelector('.lang-btn[data-lang="de"]').click();
+        expect(document.documentElement.lang).toBe('de');
+    });
+});
+
 describe('translations', () => {
     it('applies the detected language to data-i18n elements, title, lang and active button', async () => {
         await boot({ language: 'pt-PT' });
@@ -136,6 +148,7 @@ describe('translations', () => {
 describe('beforeunload', () => {
     function fireBeforeUnload() {
         const e = new Event('beforeunload', { cancelable: true });
+        Object.defineProperty(e, 'returnValue', { value: '', writable: true });
         window.dispatchEvent(e);
         return e;
     }
@@ -143,7 +156,9 @@ describe('beforeunload', () => {
     it('blocks unload while processing', async () => {
         await boot();
         $('processingSection').style.display = 'block';
-        expect(fireBeforeUnload().defaultPrevented).toBe(true);
+        const e = fireBeforeUnload();
+        expect(e.defaultPrevented).toBe(true);
+        expect(e.returnValue).toBe(true);
     });
 
     it('allows unload when not processing', async () => {

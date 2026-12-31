@@ -2,12 +2,15 @@
 export const CONFIG = {
     ZIP_OVERHEAD_FACTOR: 0.15,
     MIN_COMPRESSION_RATIO: 0.05,
+    MAX_COMPRESSION_RATIO: 1,
     QUALITY_MIN: 0.1,
     QUALITY_MAX: 0.95,
     QUALITY_MULTIPLIER: 1.2,
     MIN_DIMENSION: 50,
     MAX_DIMENSION: 2048,
     IMAGE_TIMEOUT_MS: 10000,
+    ARCHIVE_OPEN_TIMEOUT_MS: 60000,
+    URL_REVOKE_DELAY_MS: 40000,
     // Convergence: if result is within this range of target, accept it
     ACCEPTABLE_LOW: 0.8,   // 80% of target
     ACCEPTABLE_HIGH: 1.0,  // 100% of target
@@ -62,6 +65,14 @@ export function isIgnoredPath(filename) {
     return parts.some(part => part === '__MACOSX' || part.startsWith('.'));
 }
 
+export function hasParentSegment(path) {
+    return path.split('/').includes('..');
+}
+
+export function normalizePath(path) {
+    return path.split('/').filter(part => part !== '' && part !== '.').join('/');
+}
+
 export function outputFileName(inputName) {
     const dot = inputName.lastIndexOf('.');
     const base = dot === -1 ? inputName : inputName.substring(0, dot);
@@ -71,25 +82,33 @@ export function outputFileName(inputName) {
 export function formatFileSize(bytes) {
     if (bytes === 0) return '0 Bytes';
     const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
     return Number.parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+}
+
+export function savingsPercent(originalSize, compressedSize) {
+    return originalSize > 0
+        ? ((originalSize - compressedSize) / originalSize * 100).toFixed(1)
+        : '0.0';
 }
 
 export function targetImageBytes(targetZipSizeBytes) {
     return targetZipSizeBytes * (1 - CONFIG.ZIP_OVERHEAD_FACTOR);
 }
 
+export function clampRatio(ratio) {
+    return Math.min(CONFIG.MAX_COMPRESSION_RATIO, Math.max(CONFIG.MIN_COMPRESSION_RATIO, ratio));
+}
+
 export function initialRatio(targetZipSizeBytes, totalOriginalSize) {
     return totalOriginalSize > 0
-        ? targetImageBytes(targetZipSizeBytes) / totalOriginalSize
+        ? clampRatio(targetImageBytes(targetZipSizeBytes) / totalOriginalSize)
         : CONFIG.MIN_COMPRESSION_RATIO;
 }
 
 export function nextRatio(ratio, zipSize, targetZipSizeBytes) {
-    return zipSize > targetZipSizeBytes
-        ? ratio * CONFIG.RATIO_DECREASE
-        : ratio * CONFIG.RATIO_INCREASE;
+    return clampRatio(ratio * (zipSize > targetZipSizeBytes ? CONFIG.RATIO_DECREASE : CONFIG.RATIO_INCREASE));
 }
 
 // Files larger than average get a more aggressive per-file ratio so they
@@ -121,19 +140,14 @@ export function hasStagnated(zipSize, prevSize) {
     return Math.abs(zipSize - prevSize) / Math.max(prevSize, 1) < CONFIG.STAGNATION_THRESHOLD;
 }
 
-export function trackBestResult(testZip, currentZipSize, targetZipSizeBytes, bestZip, bestSize) {
-    const underTarget = currentZipSize <= targetZipSizeBytes;
-    const bestUnderTarget = bestSize <= targetZipSizeBytes;
+// Prefer the largest result that fits the target, else the smallest that does not
+export function trackBestResult(best, candidate, targetZipSizeBytes) {
+    const fits = candidate.zipSize <= targetZipSizeBytes;
+    const bestFits = best.zipSize <= targetZipSizeBytes;
+    if (fits !== bestFits) return fits ? candidate : best;
 
-    // Prefer the largest result that fits under target
-    if (underTarget && (!bestUnderTarget || currentZipSize > bestSize)) {
-        return { zip: testZip, size: currentZipSize };
-    }
-    // If nothing fits yet, prefer the smallest over-target result
-    if (!bestUnderTarget && !underTarget && currentZipSize < bestSize) {
-        return { zip: testZip, size: currentZipSize };
-    }
-    return { zip: bestZip, size: bestSize };
+    const isBetter = fits ? candidate.zipSize > best.zipSize : candidate.zipSize < best.zipSize;
+    return isBetter ? candidate : best;
 }
 
 export function clampDimensions(width, height) {

@@ -8,10 +8,14 @@ import {
     IMAGE_EXTENSIONS,
     isSupportedArchive,
     isIgnoredPath,
+    hasParentSegment,
+    normalizePath,
     outputFileName,
     formatFileSize,
+    savingsPercent,
     targetImageBytes,
     initialRatio,
+    clampRatio,
     nextRatio,
     perFileRatio,
     exportQuality,
@@ -24,44 +28,67 @@ import {
 
 Archive.init({ workerUrl: './worker-bundle.js' });
 
+const ELEMENT_IDS = [
+    'uploadArea', 'fileInput', 'maxSize', 'downloadBtn', 'newFileBtn',
+    'progressText', 'progressPercent', 'progressFill',
+    'fileName', 'fileSize', 'originalSize', 'imagesProcessed', 'compressedSize', 'savingsPercent',
+    'finalSize', 'spaceSaved',
+    'uploadSection', 'processingSection', 'resultSection',
+];
+
+function loadImage(url) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Failed to load image'));
+        img.src = url;
+    });
+}
+
 function canvasToBlob(canvas, mimeType, quality) {
-    return new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality));
+    return new Promise((resolve, reject) => {
+        canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Failed to export canvas')), mimeType, quality);
+    });
+}
+
+function withTimeout(promise, ms) {
+    let timeoutId;
+    const timeout = new Promise((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error(`Timed out after ${ms} ms`)), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timeoutId));
 }
 
 export class ImageCompressor {
-    sourceZip = null;
-    imageFiles = [];
-    totalImages = 0;
-    processedImages = 0;
-    finalZipBlob = null;
-    originalFileSize = 0;
-    currentIterationSize = 0;
+    processing = false;
 
     constructor() {
-        this.el = {
-            uploadArea: document.getElementById('uploadArea'),
-            fileInput: document.getElementById('fileInput'),
-            maxSize: document.getElementById('maxSize'),
-            downloadBtn: document.getElementById('downloadBtn'),
-            newFileBtn: document.getElementById('newFileBtn'),
-            progressText: document.getElementById('progressText'),
-            progressPercent: document.getElementById('progressPercent'),
-            progressFill: document.getElementById('progressFill'),
-            fileName: document.getElementById('fileName'),
-            fileSize: document.getElementById('fileSize'),
-            originalSize: document.getElementById('originalSize'),
-            imagesProcessed: document.getElementById('imagesProcessed'),
-            compressedSize: document.getElementById('compressedSize'),
-            savingsPercent: document.getElementById('savingsPercent'),
-            finalSize: document.getElementById('finalSize'),
-            spaceSaved: document.getElementById('spaceSaved'),
-            uploadSection: document.getElementById('uploadSection'),
-            processingSection: document.getElementById('processingSection'),
-            resultSection: document.getElementById('resultSection'),
-        };
+        this.el = Object.fromEntries(ELEMENT_IDS.map(id => [id, document.getElementById(id)]));
         this.el.fileInput.accept = ARCHIVE_EXTENSIONS.join(',');
-        this.maxSizeMB = Number.parseFloat(this.el.maxSize.value) || 2.5;
+        this.maxSizeMB = Number.parseFloat(this.el.maxSize.defaultValue);
+        this.updateMaxSize();
+        this.resetState();
         this.initializeEventListeners();
+    }
+
+    resetState() {
+        this.sourceZip = null;
+        this.imageFiles = [];
+        this.processedImages = 0;
+        this.finalZipBlob = null;
+        this.outputName = null;
+        this.originalFileSize = 0;
+        this.compressedSize = 0;
+    }
+
+    updateMaxSize() {
+        const { value, min, max } = this.el.maxSize;
+        const sizeMB = Number.parseFloat(value);
+        if (sizeMB >= Number(min) && sizeMB <= Number(max)) {
+            this.maxSizeMB = sizeMB;
+        } else {
+            this.el.maxSize.value = this.maxSizeMB;
+        }
     }
 
     initializeEventListeners() {
@@ -76,42 +103,38 @@ export class ImageCompressor {
         });
         this.el.fileInput.addEventListener('change', (e) => {
             const file = e.target.files[0];
+            e.target.value = '';
             if (file) this.processFile(file);
         });
 
-        this.el.maxSize.addEventListener('change', (e) => {
-            const val = Number.parseFloat(e.target.value);
-            if (!Number.isNaN(val) && val >= 0.1 && val <= 50) {
-                this.maxSizeMB = val;
-            } else {
-                e.target.value = this.maxSizeMB;
-            }
-        });
+        this.el.maxSize.addEventListener('change', () => this.updateMaxSize());
 
         this.el.downloadBtn.addEventListener('click', this.downloadCompressedZip.bind(this));
         this.el.newFileBtn.addEventListener('click', this.resetApplication.bind(this));
     }
 
     async processFile(file) {
-        const isZip = file.name.toLowerCase().endsWith('.zip');
+        if (this.processing) return;
 
         if (!isSupportedArchive(file.name)) {
             this.showError(t('errorUnsupported'));
             return;
         }
 
+        this.processing = true;
         try {
-            this.showSection('processingSection');
-            this.updateProgress(t('loadingArchive'), 0);
+            this.resetState();
             this.outputName = outputFileName(file.name);
             this.originalFileSize = file.size;
+            this.el.fileName.textContent = file.name;
+            this.el.fileSize.textContent = formatFileSize(file.size);
+            this.updateStats();
+            this.updateProgress(t('loadingArchive'), 0);
+            this.showSection('processingSection');
 
-            if (isZip) {
-                const arrayBuffer = await file.arrayBuffer();
-                this.sourceZip = await JSZip.loadAsync(arrayBuffer);
-            } else {
-                this.sourceZip = await this.loadViaLibarchive(file);
-            }
+            this.sourceZip = file.name.toLowerCase().endsWith('.zip')
+                ? await JSZip.loadAsync(file)
+                : await this.loadViaLibarchive(file);
 
             await this.extractImageFiles();
 
@@ -120,32 +143,32 @@ export class ImageCompressor {
                 return;
             }
 
-            this.el.fileName.textContent = file.name;
-            this.el.fileSize.textContent = formatFileSize(file.size);
             await this.compressImages();
         } catch (error) {
             console.error('Error processing file:', error);
             this.showError(t('errorProcessing'));
+        } finally {
+            this.processing = false;
         }
     }
 
     async loadViaLibarchive(file) {
         this.updateProgress(t('extractingArchive'), CONFIG.PROGRESS.EXTRACTING);
-        const archive = await Archive.open(file);
+        const archive = await withTimeout(Archive.open(file), CONFIG.ARCHIVE_OPEN_TIMEOUT_MS);
         // extractFiles() extracts all entries and returns nested { path: File } object.
         // getFilesArray() then flattens it to [{ file: File, path: "dir/" }].
         // Must call extractFiles() first so entries are File objects, not ArchiveReader stubs.
-        await archive.extractFiles();
-        const entries = await archive.getFilesArray();
-        const zip = new JSZip();
-
-        await Promise.all(entries.map(async ({ file: entry, path }) => {
-            if (entry instanceof File) {
-                zip.file(path + entry.name, await entry.arrayBuffer());
+        try {
+            await archive.extractFiles();
+            const zip = new JSZip();
+            for (const { file: entry, path } of await archive.getFilesArray()) {
+                if (!(entry instanceof File) || hasParentSegment(path)) continue;
+                zip.file(normalizePath(path + entry.name), entry);
             }
-        }));
-
-        return zip;
+            return zip;
+        } finally {
+            await archive.close();
+        }
     }
 
     get totalOriginalSize() {
@@ -174,48 +197,35 @@ export class ImageCompressor {
                 continue;
             }
 
-            const dotIndex = filename.lastIndexOf('.');
-            if (dotIndex === -1) continue;
-            const extension = filename.toLowerCase().substring(dotIndex);
+            const extension = filename.substring(filename.lastIndexOf('.')).toLowerCase();
             if (!IMAGE_EXTENSIONS.has(extension)) {
                 continue;
             }
 
             try {
-                const arrayBuffer = await zipEntry.async('arraybuffer');
+                const originalData = await zipEntry.async('blob');
                 this.imageFiles.push({
                     name: filename,
-                    originalData: arrayBuffer,
-                    extension: extension,
-                    originalSize: arrayBuffer.byteLength,
+                    originalData,
+                    extension,
+                    originalSize: originalData.size,
                 });
             } catch (error) {
                 console.warn(`Failed to extract ${filename}:`, error);
             }
         }
 
-        this.totalImages = this.imageFiles.length;
         this.updateStats();
     }
 
     async trySkipCompression(targetZipSizeBytes) {
-        if (this.totalOriginalSize > targetImageBytes(targetZipSizeBytes)) return false;
+        if (this.totalOriginalSize > targetImageBytes(targetZipSizeBytes)) return null;
 
-        const finalBlob = await this.generateZipBlob(this.sourceZip, CONFIG.ZIP_FINAL_LEVEL);
-
-        if (finalBlob.size > targetZipSizeBytes) return false;
-
-        this.finalZipBlob = finalBlob;
-        this.processedImages = this.totalImages;
-        this.updateProgress(t('complete'), CONFIG.PROGRESS.COMPLETE);
-        this.updateStats();
-        this.showResults(finalBlob.size);
-        return true;
+        const zipBlob = await this.generateZipBlob(this.sourceZip, CONFIG.ZIP_FINAL_LEVEL);
+        return zipBlob.size <= targetZipSizeBytes ? zipBlob : null;
     }
 
-    async runCompressionIteration(compressionRatio, iteration) {
-        const ratio = Math.max(compressionRatio, CONFIG.MIN_COMPRESSION_RATIO);
-
+    async runCompressionIteration(ratio, iteration) {
         this.updateProgress(t('compressionIteration', iteration + 1), iterationProgress(iteration));
 
         console.log(`Iteration ${iteration + 1}: ratio=${ratio.toFixed(3)}`);
@@ -227,14 +237,14 @@ export class ImageCompressor {
         const zipBlob = await this.generateZipBlob(testZip, CONFIG.ZIP_TEST_LEVEL);
 
         console.log(`Iteration ${iteration + 1}: ZIP size ${(zipBlob.size / BYTES_PER_MB).toFixed(2)} MB`);
-        this.currentIterationSize = zipBlob.size;
+        this.compressedSize = zipBlob.size;
         this.updateStats();
-        return { testZip, zipSize: zipBlob.size };
+        return { zip: testZip, zipSize: zipBlob.size };
     }
 
     async findBestZip(targetZipSizeBytes) {
         let compressionRatio = initialRatio(targetZipSizeBytes, this.totalOriginalSize);
-        let best = { zip: null, size: Infinity };
+        let best = { zip: null, zipSize: Infinity };
 
         let consecutiveFailures = 0;
         let prevSize = Infinity;
@@ -248,11 +258,11 @@ export class ImageCompressor {
                 console.error(`Failed ZIP generation in iteration ${iteration + 1}:`, error);
                 consecutiveFailures++;
                 if (consecutiveFailures >= CONFIG.MAX_CONSECUTIVE_FAILURES) break;
-                compressionRatio *= CONFIG.RATIO_DECREASE;
+                compressionRatio = clampRatio(compressionRatio * CONFIG.RATIO_DECREASE);
                 continue;
             }
 
-            best = trackBestResult(result.testZip, result.zipSize, targetZipSizeBytes, best.zip, best.size);
+            best = trackBestResult(best, result, targetZipSizeBytes);
 
             if (isWithinTarget(result.zipSize, targetZipSizeBytes)) break;
 
@@ -267,25 +277,26 @@ export class ImageCompressor {
         return best.zip;
     }
 
+    async compressToTarget(targetZipSizeBytes) {
+        const bestZip = await this.findBestZip(targetZipSizeBytes);
+        this.updateProgress(t('finalizing'), CONFIG.PROGRESS.FINALIZING);
+        return this.generateZipBlob(bestZip, CONFIG.ZIP_FINAL_LEVEL);
+    }
+
     async compressImages() {
         this.updateProgress(t('analyzingImages'), CONFIG.PROGRESS.ANALYZING);
 
         const targetZipSizeBytes = this.maxSizeMB * BYTES_PER_MB;
+        this.finalZipBlob = await this.trySkipCompression(targetZipSizeBytes)
+            ?? await this.compressToTarget(targetZipSizeBytes);
+        this.compressedSize = this.finalZipBlob.size;
+        this.processedImages = this.imageFiles.length;
 
-        if (await this.trySkipCompression(targetZipSizeBytes)) return;
-
-        const bestZip = await this.findBestZip(targetZipSizeBytes);
-
-        this.updateProgress(t('finalizing'), CONFIG.PROGRESS.FINALIZING);
-
-        const finalBlob = await this.generateZipBlob(bestZip, CONFIG.ZIP_FINAL_LEVEL);
-        this.finalZipBlob = finalBlob;
-
-        console.log(`Final ZIP size: ${(finalBlob.size / BYTES_PER_MB).toFixed(2)} MB`);
+        console.log(`Final ZIP size: ${(this.compressedSize / BYTES_PER_MB).toFixed(2)} MB`);
 
         this.updateProgress(t('complete'), CONFIG.PROGRESS.COMPLETE);
         this.updateStats();
-        this.showResults(finalBlob.size);
+        this.showResults();
     }
 
     async compressAllImages(ratio) {
@@ -299,8 +310,8 @@ export class ImageCompressor {
                 const compressedData = await this.compressImage(imageFile, perFileRatio(ratio, avgSize, imageFile.originalSize));
                 compressedImages.push({ name: imageFile.name, data: compressedData });
             } catch (error) {
-                console.error(`Failed to compress ${imageFile.name}:`, error);
-                compressedImages.push({ name: imageFile.name, data: new Blob([imageFile.originalData]) });
+                console.warn(`Failed to compress ${imageFile.name}, using original:`, error);
+                compressedImages.push({ name: imageFile.name, data: imageFile.originalData });
             }
 
             this.processedImages++;
@@ -318,64 +329,23 @@ export class ImageCompressor {
 
         canvas.width = w;
         canvas.height = h;
-        ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, w, h);
 
-        const mimeType = MIME_TYPES[imageFile.extension] || 'image/jpeg';
+        const mimeType = MIME_TYPES[imageFile.extension];
         return canvasToBlob(canvas, mimeType, exportQuality(mimeType, compressionRatio));
     }
 
-    compressImage(imageFile, compressionRatio) {
-        return new Promise((resolve) => {
-            let settled = false;
-            let blobUrl = null;
-            let timeoutId = null;
-
-            const settle = (blob) => {
-                if (settled) return;
-                settled = true;
-                clearTimeout(timeoutId);
-                if (blobUrl) URL.revokeObjectURL(blobUrl);
-                resolve(blob);
-            };
-
-            const fallback = () => settle(new Blob([imageFile.originalData]));
-
-            timeoutId = setTimeout(() => {
-                console.warn(`Timeout processing ${imageFile.name}, using original`);
-                fallback();
-            }, CONFIG.IMAGE_TIMEOUT_MS);
-
-            try {
-                blobUrl = URL.createObjectURL(new Blob([imageFile.originalData]));
-            } catch (error) {
-                console.error(`Error creating blob URL for ${imageFile.name}:`, error);
-                fallback();
-                return;
-            }
-
-            const img = new Image();
-            img.onload = async () => {
-                try {
-                    const resultBlob = await this.renderToBlob(img, imageFile, compressionRatio);
-                    if (resultBlob) {
-                        settle(resultBlob);
-                    } else {
-                        console.warn(`Failed to create blob for ${imageFile.name}, using original`);
-                        fallback();
-                    }
-                } catch (error) {
-                    console.error(`Error processing ${imageFile.name}:`, error);
-                    fallback();
-                }
-            };
-            img.onerror = () => {
-                console.error(`Failed to load image: ${imageFile.name}`);
-                fallback();
-            };
-            img.src = blobUrl;
-        });
+    async compressImage(imageFile, compressionRatio) {
+        const blobUrl = URL.createObjectURL(imageFile.originalData);
+        try {
+            return await withTimeout(
+                loadImage(blobUrl).then(img => this.renderToBlob(img, imageFile, compressionRatio)),
+                CONFIG.IMAGE_TIMEOUT_MS,
+            );
+        } finally {
+            URL.revokeObjectURL(blobUrl);
+        }
     }
 
     updateProgress(text, percent) {
@@ -385,30 +355,20 @@ export class ImageCompressor {
     }
 
     updateStats() {
-        this.el.originalSize.textContent = formatFileSize(this.originalFileSize || this.totalOriginalSize);
-        this.el.imagesProcessed.textContent = `${this.processedImages}/${this.totalImages}`;
-
-        const displaySize = this.finalZipBlob?.size ?? this.currentIterationSize;
-        if (displaySize > 0) {
-            this.el.compressedSize.textContent = formatFileSize(displaySize);
-            const base = this.originalFileSize || this.totalOriginalSize;
-            const savings = base > 0
-                ? ((base - displaySize) / base * 100).toFixed(1)
-                : '0.0';
-            this.el.savingsPercent.textContent = `${savings}%`;
-        }
+        const { originalFileSize, compressedSize } = this;
+        this.el.originalSize.textContent = formatFileSize(originalFileSize);
+        this.el.imagesProcessed.textContent = `${this.processedImages}/${this.imageFiles.length}`;
+        this.el.compressedSize.textContent = compressedSize > 0 ? formatFileSize(compressedSize) : '-';
+        this.el.savingsPercent.textContent = compressedSize > 0 ? `${savingsPercent(originalFileSize, compressedSize)}%` : '-';
     }
 
-    showResults(finalSize) {
-        const base = this.originalFileSize || this.totalOriginalSize;
-        const spaceSaved = base - finalSize;
-        const savingsPercent = base > 0
-            ? ((spaceSaved / base) * 100).toFixed(1)
-            : '0.0';
+    showResults() {
+        const { originalFileSize, compressedSize } = this;
+        const spaceSaved = originalFileSize - compressedSize;
 
-        this.el.finalSize.textContent = formatFileSize(finalSize);
+        this.el.finalSize.textContent = formatFileSize(compressedSize);
         this.el.spaceSaved.textContent = spaceSaved >= 0
-            ? `${formatFileSize(spaceSaved)} (${savingsPercent}%)`
+            ? `${formatFileSize(spaceSaved)} (${savingsPercent(originalFileSize, compressedSize)}%)`
             : `+${formatFileSize(-spaceSaved)} (${t('zipOverhead')})`;
 
         this.showSection('resultSection');
@@ -424,20 +384,11 @@ export class ImageCompressor {
         document.body.appendChild(a);
         a.click();
         a.remove();
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), CONFIG.URL_REVOKE_DELAY_MS);
     }
 
     resetApplication() {
-        this.sourceZip = null;
-        this.finalZipBlob = null;
-        this.outputName = null;
-        this.originalFileSize = 0;
-        this.currentIterationSize = 0;
-        this.imageFiles = [];
-        this.totalImages = 0;
-        this.processedImages = 0;
-
-        this.el.fileInput.value = '';
+        this.resetState();
         this.showSection('uploadSection');
     }
 

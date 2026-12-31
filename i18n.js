@@ -1,3 +1,5 @@
+import { readSetting, writeSetting } from './storage.js';
+
 export const TRANSLATIONS = {
     en: {
         title: 'ZipToSize - Compress images inside any archive to a target size',
@@ -6,9 +8,6 @@ export const TRANSLATIONS = {
         orBrowse: 'or click to browse',
         supports: 'Supports: ZIP, RAR, 7z, TAR and more',
         targetSize: 'Target final ZIP Size (MB)',
-        processing: 'Processing...',
-        analyzingFile: 'Analyzing file...',
-        initializing: 'Initializing...',
         originalSize: 'Original Size',
         compressedSize: 'Compressed Size',
         imagesProcessed: 'Images Processed',
@@ -38,9 +37,6 @@ export const TRANSLATIONS = {
         orBrowse: 'ou clique para procurar',
         supports: 'Suporta: ZIP, RAR, 7z, TAR e mais',
         targetSize: 'Tamanho final ZIP alvo (MB)',
-        processing: 'A processar...',
-        analyzingFile: 'A analisar ficheiro...',
-        initializing: 'A inicializar...',
         originalSize: 'Tamanho Original',
         compressedSize: 'Tamanho Comprimido',
         imagesProcessed: 'Imagens Processadas',
@@ -70,9 +66,6 @@ export const TRANSLATIONS = {
         orBrowse: 'oder zum Durchsuchen klicken',
         supports: 'Unterstützt: ZIP, RAR, 7z, TAR und mehr',
         targetSize: 'Ziel-ZIP-Größe (MB)',
-        processing: 'Wird verarbeitet...',
-        analyzingFile: 'Datei wird analysiert...',
-        initializing: 'Initialisierung...',
         originalSize: 'Originalgröße',
         compressedSize: 'Komprimierte Größe',
         imagesProcessed: 'Verarbeitete Bilder',
@@ -100,7 +93,7 @@ export const TRANSLATIONS = {
 const SUPPORTED_LANGS = Object.keys(TRANSLATIONS);
 
 function detectLang() {
-    const saved = localStorage.getItem('ziptosize-lang');
+    const saved = readSetting('lang');
     if (saved && SUPPORTED_LANGS.includes(saved)) return saved;
     const browser = (navigator.language || 'en').substring(0, 2).toLowerCase();
     return SUPPORTED_LANGS.includes(browser) ? browser : 'en';
@@ -109,14 +102,14 @@ function detectLang() {
 let currentLang = detectLang();
 
 export function t(key, ...args) {
-    const val = TRANSLATIONS[currentLang]?.[key] ?? TRANSLATIONS.en[key];
+    const val = TRANSLATIONS[currentLang][key] ?? TRANSLATIONS.en[key];
     return typeof val === 'function' ? val(...args) : (val ?? key);
 }
 
 export function setLang(lang) {
     if (!SUPPORTED_LANGS.includes(lang)) return;
     currentLang = lang;
-    localStorage.setItem('ziptosize-lang', lang);
+    writeSetting('lang', lang);
 }
 
 export function getLang() { return currentLang; }

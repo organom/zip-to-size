@@ -6,7 +6,7 @@ export default defineConfig({
         globals: true,
         coverage: {
             include: ['*.js'],
-            exclude: ['*.test.js', 'vitest.config.js', 'eslint.config.js', 'libarchive.js', 'worker-bundle.js'],
+            exclude: ['*.test.js', 'test-helpers.js', 'vitest.config.js', 'eslint.config.js', 'libarchive.js', 'worker-bundle.js'],
         },
     },
 });

@@ -1,5 +1,4 @@
-import JSZip from 'jszip';
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import {
     CONFIG,
     MIME_TYPES,
@@ -12,47 +11,15 @@ import {
     outputFileName,
     perFileRatio,
     initialRatio,
+    nextRatio,
+    normalizePath,
+    isWithinTarget,
+    hasParentSegment,
+    hasStagnated,
+    exportQuality,
+    iterationProgress,
+    isSupportedArchive,
 } from './compression.js';
-import { Archive } from './libarchive.js';
-import { ImageCompressor } from './image-compressor.js';
-
-vi.mock('./libarchive.js', () => ({ Archive: { init: () => {}, open: vi.fn() } }));
-vi.mock('./i18n.js', () => ({ t: (key) => key, setLang: () => {}, getLang: () => 'en' }));
-
-vi.stubGlobal('JSZip', JSZip);
-vi.stubGlobal('alert', vi.fn());
-
-const DOM_HTML = `
-    <div id="uploadArea"></div>
-    <input id="fileInput" type="file" />
-    <input id="maxSize" type="number" value="2.5" />
-    <button id="downloadBtn"></button>
-    <button id="newFileBtn"></button>
-    <span id="progressText"></span>
-    <span id="progressPercent"></span>
-    <div id="progressFill"></div>
-    <span id="fileName"></span>
-    <span id="fileSize"></span>
-    <span id="originalSize"></span>
-    <span id="imagesProcessed"></span>
-    <span id="compressedSize"></span>
-    <span id="savingsPercent"></span>
-    <span id="finalSize"></span>
-    <span id="spaceSaved"></span>
-    <div id="uploadSection"></div>
-    <div id="processingSection"></div>
-    <div id="resultSection"></div>
-`;
-
-function resetDOM(maxSizeMBValue = '2.5') {
-    document.body.innerHTML = DOM_HTML;
-    document.getElementById('maxSize').value = maxSizeMBValue;
-}
-
-function makeCompressor(maxSizeMBValue = '2.5') {
-    resetDOM(maxSizeMBValue);
-    return new ImageCompressor();
-}
 
 // ─── CONFIG ─────────────────────────────────────────────────────────────────
 
@@ -85,6 +52,11 @@ describe('MIME_TYPES', () => {
     it('maps jpeg extensions to image/jpeg', () => {
         expect(MIME_TYPES['.jpg']).toBe('image/jpeg');
         expect(MIME_TYPES['.jpeg']).toBe('image/jpeg');
+    });
+
+    it('keeps png and webp', () => {
+        expect(MIME_TYPES['.png']).toBe('image/png');
+        expect(MIME_TYPES['.webp']).toBe('image/webp');
     });
 
     it('maps gif and bmp to image/png (canvas fallback)', () => {
@@ -131,6 +103,11 @@ describe('formatFileSize', () => {
     it('rounds to 2 decimal places', () => {
         expect(formatFileSize(1500)).toBe('1.46 KB');
     });
+
+    it('formats terabytes and caps the unit there', () => {
+        expect(formatFileSize(1024 ** 4)).toBe('1 TB');
+        expect(formatFileSize(1024 ** 5)).toBe('1024 TB');
+    });
 });
 
 // ─── isIgnoredPath ───────────────────────────────────────────────────────────
@@ -155,194 +132,30 @@ describe('isIgnoredPath', () => {
 
 describe('trackBestResult', () => {
     const target = 1000;
-    const zipA = { id: 'A' };
-    const zipB = { id: 'B' };
+    const pick = (bestSize, candidateSize) =>
+        trackBestResult({ zipSize: bestSize }, { zipSize: candidateSize }, target).zipSize;
 
     it('prefers under-target over over-target', () => {
-        const result = trackBestResult(zipA, 900, target, zipB, 1100);
-        expect(result.zip).toBe(zipA);
-        expect(result.size).toBe(900);
+        expect(pick(1100, 900)).toBe(900);
+        expect(pick(900, 1100)).toBe(900);
     });
 
-    it('prefers larger under-target when both are under', () => {
-        const result = trackBestResult(zipA, 950, target, zipB, 800);
-        expect(result.zip).toBe(zipA);
-        expect(result.size).toBe(950);
+    it('prefers the larger result when both fit', () => {
+        expect(pick(800, 950)).toBe(950);
+        expect(pick(950, 800)).toBe(950);
     });
 
-    it('keeps existing best when new is smaller under-target', () => {
-        const result = trackBestResult(zipA, 800, target, zipB, 950);
-        expect(result.zip).toBe(zipB);
-        expect(result.size).toBe(950);
+    it('prefers the smaller result when nothing fits', () => {
+        expect(pick(1200, 1050)).toBe(1050);
+        expect(pick(1050, 1200)).toBe(1050);
     });
 
-    it('prefers smaller over-target when nothing fits', () => {
-        const result = trackBestResult(zipA, 1050, target, zipB, 1200);
-        expect(result.zip).toBe(zipA);
-        expect(result.size).toBe(1050);
+    it('treats a result of exactly the target size as fitting', () => {
+        expect(pick(900, 1000)).toBe(1000);
     });
 
-    it('keeps existing best when no improvement over target', () => {
-        const result = trackBestResult(zipA, 1200, target, zipB, 1050);
-        expect(result.zip).toBe(zipB);
-        expect(result.size).toBe(1050);
-    });
-
-    it('handles Infinity as initial bestSize (first iteration)', () => {
-        const result = trackBestResult(zipA, 1200, target, null, Infinity);
-        expect(result.zip).toBe(zipA);
-        expect(result.size).toBe(1200);
-    });
-});
-
-// ─── maxSizeMB input validation ──────────────────────────────────────────────
-
-describe('maxSize input validation', () => {
-    it('reads initial value from input', () => {
-        const app = makeCompressor('5');
-        expect(app.maxSizeMB).toBe(5);
-    });
-
-    it('defaults to 2.5 for invalid initial value', () => {
-        const app = makeCompressor('abc');
-        expect(app.maxSizeMB).toBe(2.5);
-    });
-
-    it('updates maxSizeMB on valid change event', () => {
-        const app = makeCompressor('2.5');
-        const input = document.getElementById('maxSize');
-        input.value = '10';
-        input.dispatchEvent(new Event('change'));
-        expect(app.maxSizeMB).toBe(10);
-    });
-
-    it('rejects value below minimum and restores previous', () => {
-        const app = makeCompressor('2.5');
-        const input = document.getElementById('maxSize');
-        input.value = '0.05';
-        input.dispatchEvent(new Event('change'));
-        expect(app.maxSizeMB).toBe(2.5);
-        expect(input.value).toBe('2.5');
-    });
-
-    it('rejects value above maximum and restores previous', () => {
-        const app = makeCompressor('2.5');
-        const input = document.getElementById('maxSize');
-        input.value = '100';
-        input.dispatchEvent(new Event('change'));
-        expect(app.maxSizeMB).toBe(2.5);
-        expect(input.value).toBe('2.5');
-    });
-
-    it('rejects NaN and restores previous', () => {
-        const app = makeCompressor('2.5');
-        const input = document.getElementById('maxSize');
-        input.value = 'not-a-number';
-        input.dispatchEvent(new Event('change'));
-        expect(app.maxSizeMB).toBe(2.5);
-    });
-});
-
-// ─── totalOriginalSize ───────────────────────────────────────────────────────
-
-describe('totalOriginalSize', () => {
-    let app;
-    beforeEach(() => { app = makeCompressor(); });
-
-    it('returns 0 with no images', () => {
-        expect(app.totalOriginalSize).toBe(0);
-    });
-
-    it('sums originalSize across all images', () => {
-        app.imageFiles = [
-            { originalSize: 100 },
-            { originalSize: 200 },
-            { originalSize: 300 },
-        ];
-        expect(app.totalOriginalSize).toBe(600);
-    });
-});
-
-// ─── showSection ─────────────────────────────────────────────────────────────
-
-describe('showSection', () => {
-    let app;
-    beforeEach(() => { app = makeCompressor(); });
-
-    it('shows the named section and hides others', () => {
-        app.showSection('processingSection');
-        expect(document.getElementById('processingSection').style.display).toBe('block');
-        expect(document.getElementById('uploadSection').style.display).toBe('none');
-        expect(document.getElementById('resultSection').style.display).toBe('none');
-    });
-
-    it('can switch to resultSection', () => {
-        app.showSection('resultSection');
-        expect(document.getElementById('resultSection').style.display).toBe('block');
-        expect(document.getElementById('uploadSection').style.display).toBe('none');
-    });
-});
-
-// ─── showResults ─────────────────────────────────────────────────────────────
-
-describe('showResults', () => {
-    let app;
-    beforeEach(() => { app = makeCompressor(); });
-
-    it('shows space saved as positive when images shrank', () => {
-        app.imageFiles = [{ originalSize: 2000 }];
-        app.showResults(1000);
-        expect(document.getElementById('spaceSaved').textContent).toContain('(50.0%)');
-        expect(document.getElementById('spaceSaved').textContent).not.toContain('ZIP overhead');
-    });
-
-    it('shows ZIP overhead message when final size exceeds original', () => {
-        app.imageFiles = [{ originalSize: 500 }];
-        app.showResults(1000);
-        expect(document.getElementById('spaceSaved').textContent).toContain('zipOverhead');
-    });
-
-    it('handles zero original size without crashing', () => {
-        app.imageFiles = [];
-        expect(() => app.showResults(0)).not.toThrow();
-    });
-});
-
-// ─── resetApplication ────────────────────────────────────────────────────────
-
-describe('resetApplication', () => {
-    let app;
-    beforeEach(() => { app = makeCompressor(); });
-
-    it('clears all state and shows upload section', () => {
-        app.imageFiles = [{ originalSize: 100 }];
-        app.totalImages = 1;
-        app.processedImages = 1;
-        app.finalZipBlob = new Blob(['x']);
-        app.resetApplication();
-
-        expect(app.imageFiles).toHaveLength(0);
-        expect(app.totalImages).toBe(0);
-        expect(app.processedImages).toBe(0);
-        expect(app.finalZipBlob).toBeNull();
-        expect(app.sourceZip).toBeNull();
-        expect(document.getElementById('uploadSection').style.display).toBe('block');
-    });
-});
-
-// ─── processFile ─────────────────────────────────────────────────────────────
-
-describe('processFile', () => {
-    let app;
-    beforeEach(() => {
-        app = makeCompressor();
-        vi.spyOn(app, 'showError');
-    });
-
-    it('rejects non-ZIP files', async () => {
-        const file = new File(['data'], 'photo.jpg', { type: 'image/jpeg' });
-        await app.processFile(file);
-        expect(app.showError).toHaveBeenCalledWith('errorUnsupported');
+    it('replaces the initial Infinity', () => {
+        expect(pick(Infinity, 1200)).toBe(1200);
     });
 });
 
@@ -365,6 +178,11 @@ describe('clampDimensions', () => {
         expect(clampDimensions(40, 20)).toEqual({ w: 100, h: CONFIG.MIN_DIMENSION });
     });
 
+    it('raises dimensions when only one side is below MIN_DIMENSION', () => {
+        expect(clampDimensions(100, 25)).toEqual({ w: 200, h: CONFIG.MIN_DIMENSION });
+        expect(clampDimensions(25, 100)).toEqual({ w: CONFIG.MIN_DIMENSION, h: 200 });
+    });
+
     it('raises portrait width to MIN_DIMENSION keeping aspect', () => {
         expect(clampDimensions(20, 40)).toEqual({ w: CONFIG.MIN_DIMENSION, h: 100 });
     });
@@ -375,8 +193,84 @@ describe('initialRatio', () => {
         expect(initialRatio(1000, 850)).toBeCloseTo(1);
     });
 
+    it('stays between the minimum and maximum ratio', () => {
+        expect(initialRatio(1000, 100)).toBe(CONFIG.MAX_COMPRESSION_RATIO);
+        expect(initialRatio(1000, 1e9)).toBe(CONFIG.MIN_COMPRESSION_RATIO);
+    });
+
     it('uses MIN_COMPRESSION_RATIO when there are no original bytes', () => {
         expect(initialRatio(1000, 0)).toBe(CONFIG.MIN_COMPRESSION_RATIO);
+    });
+});
+
+describe('nextRatio', () => {
+    it('decreases over target and increases under target', () => {
+        expect(nextRatio(0.5, 1100, 1000)).toBeCloseTo(0.5 * CONFIG.RATIO_DECREASE);
+        expect(nextRatio(0.5, 700, 1000)).toBeCloseTo(0.5 * CONFIG.RATIO_INCREASE);
+    });
+
+    it('never upscales nor drops below the minimum', () => {
+        expect(nextRatio(1, 700, 1000)).toBe(CONFIG.MAX_COMPRESSION_RATIO);
+        expect(nextRatio(CONFIG.MIN_COMPRESSION_RATIO, 1100, 1000)).toBe(CONFIG.MIN_COMPRESSION_RATIO);
+    });
+});
+
+describe('isWithinTarget', () => {
+    it('accepts 80–100% of the target only', () => {
+        expect([799, 800, 1000, 1001].map(size => isWithinTarget(size, 1000))).toEqual([false, true, true, false]);
+    });
+});
+
+describe('hasParentSegment', () => {
+    it('detects .. as a whole path segment only', () => {
+        expect(hasParentSegment('../a.jpg')).toBe(true);
+        expect(hasParentSegment('a/../b.jpg')).toBe(true);
+        expect(hasParentSegment('a../..b/c.jpg')).toBe(false);
+    });
+});
+
+describe('isSupportedArchive', () => {
+    it.each(['a.zip', 'a.RAR', 'a.7z', 'a.tar', 'a.gz', 'a.bz2', 'a.xz', 'a.tar.gz', 'a.tar.bz2', 'a.tar.xz'])('accepts %s', (name) => {
+        expect(isSupportedArchive(name)).toBe(true);
+    });
+
+    it.each(['a.txt', 'a.jpg', 'zip', 'a.zip.txt'])('rejects %s', (name) => {
+        expect(isSupportedArchive(name)).toBe(false);
+    });
+});
+
+describe('exportQuality', () => {
+    it('scales with the ratio between the quality bounds', () => {
+        expect(exportQuality('image/jpeg', 0.5)).toBeCloseTo(0.6);
+        expect(exportQuality('image/webp', 1)).toBe(0.95);
+        expect(exportQuality('image/jpeg', 0.05)).toBe(0.1);
+    });
+
+    it('is undefined for formats without a quality setting', () => {
+        expect(exportQuality('image/png', 0.5)).toBeUndefined();
+    });
+});
+
+describe('iterationProgress', () => {
+    it('grows per iteration up to the maximum', () => {
+        expect([0, 1, 8, 9, 49].map(iterationProgress)).toEqual([10, 18, 74, 80, 80]);
+    });
+});
+
+describe('hasStagnated', () => {
+    it('is true only below a 0.1% change in either direction', () => {
+        expect([1000.9, 999.1, 1001.1, 998.9].map(size => hasStagnated(size, 1000))).toEqual([true, true, false, false]);
+    });
+
+    it('is false on the first iteration', () => {
+        expect(hasStagnated(1000, Infinity)).toBe(false);
+    });
+});
+
+describe('normalizePath', () => {
+    it('drops empty and current directory segments', () => {
+        expect(normalizePath('./a/./b//c.jpg')).toBe('a/b/c.jpg');
+        expect(normalizePath('/etc/x.png')).toBe('etc/x.png');
     });
 });
 
@@ -409,116 +303,5 @@ describe('perFileRatio', () => {
 
     it('never exceeds the global ratio for smaller files', () => {
         expect(perFileRatio(0.5, 1000, 500)).toBe(0.5);
-    });
-});
-
-// ─── extractImageFiles ───────────────────────────────────────────────────────
-
-describe('extractImageFiles', () => {
-    it('keeps only image entries outside ignored paths', async () => {
-        const app = makeCompressor();
-        const zip = new JSZip();
-        zip.file('a.jpg', 'a');
-        zip.file('b.txt', 'b');
-        zip.file('__MACOSX/c.jpg', 'c');
-        zip.file('.hidden.png', 'd');
-        zip.file('noext', 'e');
-        zip.folder('dir');
-        zip.file('dir/E.PNG', 'ee');
-        app.sourceZip = zip;
-
-        await app.extractImageFiles();
-
-        expect(app.imageFiles.map(f => f.name)).toEqual(['a.jpg', 'dir/E.PNG']);
-        expect(app.imageFiles[1].extension).toBe('.png');
-        expect(app.imageFiles[1].originalSize).toBe(2);
-        expect(app.totalImages).toBe(2);
-    });
-});
-
-// ─── findBestZip failure path ────────────────────────────────────────────────
-
-describe('findBestZip', () => {
-    beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
-    afterEach(() => { vi.restoreAllMocks(); });
-
-    it('gives up after MAX_CONSECUTIVE_FAILURES and reduces ratio after each failure', async () => {
-        const app = makeCompressor();
-        app.imageFiles = [{ originalSize: 1000 }];
-        const spy = vi.spyOn(app, 'runCompressionIteration').mockRejectedValue(new Error('boom'));
-
-        await expect(app.findBestZip(1000)).rejects.toThrow('Failed to create compressed ZIP');
-
-        expect(spy).toHaveBeenCalledTimes(CONFIG.MAX_CONSECUTIVE_FAILURES);
-        const [first] = spy.mock.calls[0];
-        const [second] = spy.mock.calls[1];
-        expect(second).toBeCloseTo(first * CONFIG.RATIO_DECREASE);
-    });
-});
-
-// ─── compressImage fallbacks ─────────────────────────────────────────────────
-
-describe('compressImage fallbacks', () => {
-    const imageFile = { name: 'a.jpg', extension: '.jpg', originalData: new Uint8Array([1, 2, 3]).buffer };
-
-    beforeEach(() => {
-        URL.createObjectURL = vi.fn(() => 'blob:mock');
-        URL.revokeObjectURL = vi.fn();
-        vi.spyOn(console, 'warn').mockImplementation(() => {});
-        vi.spyOn(console, 'error').mockImplementation(() => {});
-    });
-
-    afterEach(() => {
-        vi.useRealTimers();
-        vi.unstubAllGlobals();
-        vi.stubGlobal('JSZip', JSZip);
-        vi.stubGlobal('alert', vi.fn());
-        vi.restoreAllMocks();
-    });
-
-    it('returns original bytes when the image fails to load', async () => {
-        vi.stubGlobal('Image', class {
-            set src(_url) { Promise.resolve().then(() => this.onerror()); }
-        });
-        const app = makeCompressor();
-
-        const blob = await app.compressImage(imageFile, 0.5);
-
-        expect(blob.size).toBe(3);
-        expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock');
-    });
-
-    it('returns original bytes when processing times out', async () => {
-        vi.useFakeTimers();
-        vi.stubGlobal('Image', class {
-            set src(_url) {}
-        });
-        const app = makeCompressor();
-
-        const promise = app.compressImage(imageFile, 0.5);
-        vi.advanceTimersByTime(CONFIG.IMAGE_TIMEOUT_MS);
-        const blob = await promise;
-
-        expect(blob.size).toBe(3);
-    });
-});
-
-// ─── loadViaLibarchive ───────────────────────────────────────────────────────
-
-describe('loadViaLibarchive', () => {
-    it('copies extracted File entries into a JSZip with their paths', async () => {
-        const app = makeCompressor();
-        Archive.open.mockResolvedValue({
-            extractFiles: vi.fn(),
-            getFilesArray: async () => [
-                { file: new File(['abc'], 'a.jpg'), path: 'dir/' },
-                { file: { name: 'stub' }, path: '' },
-            ],
-        });
-
-        const zip = await app.loadViaLibarchive(new File(['x'], 'in.rar'));
-
-        expect(Object.keys(zip.files)).toEqual(['dir/', 'dir/a.jpg']);
-        expect(await zip.file('dir/a.jpg').async('string')).toBe('abc');
     });
 });

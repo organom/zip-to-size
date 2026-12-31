@@ -12,7 +12,7 @@ export default [
         },
     },
     {
-        files: ['*.test.js', 'vitest.config.js', 'eslint.config.js'],
+        files: ['*.test.js', 'test-helpers.js', 'vitest.config.js', 'eslint.config.js'],
         languageOptions: { globals: { ...globals.node, ...globals.vitest } },
     },
 ];

@@ -1,10 +1,11 @@
 import { t, setLang, getLang } from './i18n.js';
 import { ImageCompressor } from './image-compressor.js';
+import { readSetting, writeSetting } from './storage.js';
 
 function applyTheme(dark) {
     document.documentElement.dataset.theme = dark ? 'dark' : '';
     document.getElementById('themeBtn').textContent = dark ? '☀️' : '🌙';
-    localStorage.setItem('ziptosize-theme', dark ? 'dark' : 'light');
+    writeSetting('theme', dark ? 'dark' : 'light');
 }
 
 function applyTranslations() {
@@ -23,9 +24,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const version = document.querySelector('meta[name="app-version"]')?.content;
     if (version) document.getElementById('appVersion').textContent = `v${version}`;
 
-    const savedDark = localStorage.getItem('ziptosize-theme') === 'dark'
-        || (localStorage.getItem('ziptosize-theme') === null && globalThis.matchMedia('(prefers-color-scheme: dark)').matches);
-    applyTheme(savedDark);
+    const savedTheme = readSetting('theme');
+    applyTheme(savedTheme ? savedTheme === 'dark' : globalThis.matchMedia('(prefers-color-scheme: dark)').matches);
 
     document.getElementById('themeBtn').addEventListener('click', () => {
         applyTheme(document.documentElement.dataset.theme !== 'dark');
@@ -45,6 +45,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('beforeunload', (e) => {
         if (app.el.processingSection.style.display !== 'none') {
             e.preventDefault();
+            e.returnValue = true;
         }
     });
 

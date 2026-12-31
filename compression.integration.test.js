@@ -1,12 +1,13 @@
+import { randomBytes } from 'node:crypto';
 import JSZip from 'jszip';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { CONFIG } from './compression.js';
-import { ImageCompressor } from './image-compressor.js';
+import { makeCompressor } from './test-helpers.js';
 
 vi.mock('./libarchive.js', () => ({ Archive: { init: () => {}, open: vi.fn() } }));
 vi.mock('./i18n.js', () => ({ t: (key) => key, setLang: () => {}, getLang: () => 'en' }));
 
-// ─── Minimal valid JPEG (1×1 red pixel, 141 bytes) ───────────────────────────
+// ─── Minimal valid JPEG (1×1 red pixel, 332 bytes) ───────────────────────────
 const JPEG_1X1 = Uint8Array.from([
     0xff,0xd8,0xff,0xe0,0x00,0x10,0x4a,0x46,0x49,0x46,0x00,0x01,0x01,0x00,0x00,0x01,
     0x00,0x01,0x00,0x00,0xff,0xdb,0x00,0x43,0x00,0x08,0x06,0x06,0x07,0x06,0x05,0x08,
@@ -43,32 +44,7 @@ async function buildTestZip(imageCount, paddingBytesEach) {
     return zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE', compressionOptions: { level: 1 } });
 }
 
-// ─── DOM template ────────────────────────────────────────────────────────────
-const DOM_HTML = `
-    <div id="uploadArea"></div>
-    <input id="fileInput" type="file" />
-    <input id="maxSize" type="number" value="3.5" />
-    <button id="downloadBtn"></button>
-    <button id="newFileBtn"></button>
-    <span id="progressText"></span>
-    <span id="progressPercent"></span>
-    <div id="progressFill"></div>
-    <span id="fileName"></span>
-    <span id="fileSize"></span>
-    <span id="originalSize"></span>
-    <span id="imagesProcessed"></span>
-    <span id="compressedSize"></span>
-    <span id="savingsPercent"></span>
-    <span id="finalSize"></span>
-    <span id="spaceSaved"></span>
-    <div id="uploadSection"></div>
-    <div id="processingSection"></div>
-    <div id="resultSection"></div>
-`;
-
 // ─── Browser globals: JSZip, Image, canvas and object URLs are mocked ─────────
-document.body.innerHTML = DOM_HTML;
-
 class MockImage {
     width = 0;
     height = 0;
@@ -76,8 +52,8 @@ class MockImage {
     onerror = null;
     set src(_url) {
         Promise.resolve().then(() => {
-            this.width = 100;
-            this.height = 100;
+            this.width = 800;
+            this.height = 800;
             if (this.onload) this.onload();
         });
     }
@@ -97,9 +73,7 @@ function makeMockCanvas() {
     // proportional to canvas area so the convergence loop can adjust it.
     canvas.toBlob = (callback) => {
         const size = Math.max(1, Math.floor(canvas.width * canvas.height * 4 / 10));
-        const buf = new Uint8Array(size);
-        crypto.getRandomValues(buf);
-        callback(buf);
+        callback(randomBytes(size));
     };
     return canvas;
 }
@@ -109,13 +83,6 @@ vi.stubGlobal('Image', MockImage);
 vi.spyOn(document, 'createElement').mockImplementation((tag) => tag === 'canvas' ? makeMockCanvas() : realCreateElement(tag));
 URL.createObjectURL = () => 'blob:mock';
 URL.revokeObjectURL = () => {};
-
-// ─── Helper: create compressor with DOM reset ─────────────────────────────────
-function makeCompressor(maxSizeMB = 3.5) {
-    document.body.innerHTML = DOM_HTML;
-    document.getElementById('maxSize').value = String(maxSizeMB);
-    return new ImageCompressor();
-}
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
@@ -145,7 +112,7 @@ describe('compressImages — convergence', () => {
     it('converges on a larger ZIP with many bigger images', async () => {
         // Build a ZIP with 20 images, each ~200 KB of padding → ~4 MB total uncompressed
         const zipArrayBuffer = await buildTestZip(20, 200_000);
-        const targetMB = 1; // 500 KB target — well below the ~4 MB originals
+        const targetMB = 1; // 1 MB target — well below the ~4 MB originals
         const targetBytes = targetMB * 1024 * 1024;
 
         const app = makeCompressor(targetMB);
@@ -159,17 +126,18 @@ describe('compressImages — convergence', () => {
     }, 60_000);
 
     it('skips compression and returns original ZIP when images already fit', async () => {
-        // Build a tiny ZIP — 2 images with no padding (just the 1×1 JPEG, ~141 bytes each)
+        // Build a tiny ZIP — 2 images with no padding (just the 1×1 JPEG, 332 bytes each)
         const zipArrayBuffer = await buildTestZip(2, 0);
-        const targetMB = 1; // 2.5 MB target — much larger than ~300 bytes of images
+        const targetMB = 1; // 1 MB target — much larger than 664 bytes of images
 
         const app = makeCompressor(targetMB);
         app.sourceZip = await JSZip.loadAsync(zipArrayBuffer);
         await app.extractImageFiles();
+        const findBestZip = vi.spyOn(app, 'findBestZip');
         await app.compressImages();
 
         // Should have skipped iteration entirely
-        expect(app.finalZipBlob).not.toBeNull();
+        expect(findBestZip).not.toHaveBeenCalled();
         expect(app.finalZipBlob.size).toBeLessThanOrEqual(targetMB * 1024 * 1024);
     }, 10_000);
 });

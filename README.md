@@ -50,7 +50,7 @@ The tool uses an iterative convergence approach:
 2. **Skip check**: If images already fit the target, re-zips at max compression and finishes immediately
 3. **Initial ratio**: Calculates a starting compression ratio (`target size / total image size`)
 4. **Iterative passes**: Each pass compresses every image — scaling dimensions by `sqrt(ratio)` and adjusting JPEG/WebP quality proportionally — with larger-than-average files receiving a more aggressive per-file ratio to equalize sizes first; then test-zips the result and checks its size
-5. **Ratio adjustment**: If the result is over target, the ratio is reduced by 15%; if under, it is increased by 10%
+5. **Ratio adjustment**: If the result is over target, the ratio is reduced by 15%; if under, it is increased by 10%, never past the original image size
 6. **Convergence**: The loop stops when the result lands between 80–100% of target, when the size changes by less than 0.1% for 3 consecutive iterations, after 3 consecutive failed iterations, or after 50 iterations
 7. **Final assembly**: Re-zips the best result at maximum compression level
 
@@ -83,10 +83,10 @@ The tool uses an iterative convergence approach:
 
 ## 📱 Browser Compatibility
 
-- Chrome 85+
-- Firefox 79+
-- Safari 14+
-- Edge 85+
+- Chrome 88+
+- Firefox 114+
+- Safari 15+
+- Edge 88+
 - Mobile browsers with modern JavaScript support
 
 ## 🚀 Deployment
@@ -117,7 +117,8 @@ npm run test:coverage   # with coverage report
 ```
 
 The suite includes:
-- **Unit tests** (`script.test.js`) — pure logic: formatting, path filtering, best-result selection, input validation, DOM state
+- **Unit tests** (`script.test.js`, `i18n.test.js`) — pure logic: formatting, path filtering, best-result selection, translations
+- **DOM tests** (`image-compressor.test.js`, `script.dom.test.js`) — archive loading, compression loop, UI state, theme, language, shortcuts
 - **Integration tests** (`compression.integration.test.js`) — full compression loop against a real ZIP, asserting the final size lands within 80–100% of the target
 
 ## 📁 Project Structure
@@ -130,10 +131,14 @@ zip-to-size/
 ├── image-compressor.js                 # ImageCompressor: archive loading, compression loop, DOM updates
 ├── compression.js                      # Pure compression logic and constants
 ├── i18n.js                             # Translations (en, pt, de)
+├── storage.js                          # Theme and language settings in localStorage
 ├── libarchive.js                       # libarchive.js (local copy)
 ├── worker-bundle.js                    # libarchive WebWorker bundle (local copy)
 ├── libarchive.wasm                     # libarchive WebAssembly binary (local copy)
-├── script.test.js                      # Unit tests (Vitest + jsdom)
+├── test-helpers.js                     # Shared test setup, loads index.html
+├── script.test.js                      # Pure logic unit tests (Vitest + jsdom)
+├── image-compressor.test.js            # ImageCompressor tests
+├── script.dom.test.js                  # UI bootstrap tests
 ├── i18n.test.js                        # Translation key parity tests
 ├── compression.integration.test.js     # Integration tests
 ├── vitest.config.js                    # Vitest configuration
