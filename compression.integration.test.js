@@ -44,6 +44,17 @@ async function buildTestZip(imageCount, paddingBytesEach) {
     return zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE', compressionOptions: { level: 1 } });
 }
 
+async function buildDominantImageZip() {
+    const zip = new JSZip();
+    for (const [name, padding] of [['dominant.jpg', 227_000], ['small-1.jpg', 9_000], ['small-2.jpg', 137], ['small-3.jpg', 295]]) {
+        const data = new Uint8Array(JPEG_1X1.length + padding);
+        data.set(JPEG_1X1);
+        zip.file(name, data);
+    }
+    zip.file('notes.txt', '12345678');
+    return zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE', compressionOptions: { level: 1 } });
+}
+
 // ─── Browser globals: JSZip, Image, canvas and object URLs are mocked ─────────
 class MockImage {
     width = 0;
@@ -124,6 +135,20 @@ describe('compressImages — convergence', () => {
         expect(finalSize).toBeGreaterThanOrEqual(targetBytes * CONFIG.ACCEPTABLE_LOW);
         expect(finalSize).toBeLessThanOrEqual(targetBytes * CONFIG.ACCEPTABLE_HIGH);
     }, 60_000);
+
+    it('keeps a dominant image near the target instead of stopping far below it', async () => {
+        const zipArrayBuffer = await buildDominantImageZip();
+        const targetMB = 0.1;
+        const targetBytes = targetMB * 1024 * 1024;
+
+        const app = makeCompressor(targetMB);
+        app.sourceZip = await JSZip.loadAsync(zipArrayBuffer);
+        await app.extractFiles();
+        await app.compressImages();
+
+        expect(app.finalZipBlob.size).toBeGreaterThanOrEqual(targetBytes * CONFIG.ACCEPTABLE_LOW);
+        expect(app.finalZipBlob.size).toBeLessThanOrEqual(targetBytes * CONFIG.ACCEPTABLE_HIGH);
+    }, 30_000);
 
     it('skips compression and returns original ZIP when images already fit', async () => {
         // Build a tiny ZIP — 2 images with no padding (just the 1×1 JPEG, 332 bytes each)

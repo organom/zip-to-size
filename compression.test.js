@@ -320,7 +320,15 @@ describe('perFileRatio', () => {
     });
 
     it('is more aggressive for files larger than average', () => {
-        expect(perFileRatio(0.5, 1000, 2000)).toBe(0.25);
+        expect(perFileRatio(0.5, 1000, 2000)).toBe(0.375);
+    });
+
+    it('lets a dominant image reach full quality at the global maximum', () => {
+        expect(perFileRatio(1, 1000, 2000)).toBe(1);
+    });
+
+    it('fades the size adjustment as the global ratio approaches its maximum', () => {
+        expect(perFileRatio(0.9, 1000, 2000)).toBeCloseTo(0.855);
     });
 
     it('never exceeds the global ratio for smaller files', () => {

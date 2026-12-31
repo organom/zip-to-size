@@ -134,11 +134,12 @@ export function nextRatio(ratio, zipSize, targetZipSizeBytes) {
 }
 
 // Files larger than average get a more aggressive per-file ratio so they
-// shrink toward the average first; smaller files get a gentler ratio.
-// Once sizes are roughly equal the per-file ratio converges to the global one.
+// shrink toward the average first. As the global ratio approaches its maximum,
+// the size adjustment fades so a dominant image can approach full quality.
 export function perFileRatio(ratio, avgSize, originalSize) {
     const sizeRatio = avgSize / originalSize; // < 1 for big files, > 1 for small
-    return Math.min(ratio, ratio * sizeRatio);
+    const adjustedRatio = ratio * (sizeRatio + (1 - sizeRatio) * ratio);
+    return Math.min(ratio, adjustedRatio);
 }
 
 export function exportQuality(mimeType, ratio) {
