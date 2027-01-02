@@ -402,7 +402,8 @@ describe('processFile', () => {
     it('shows errorProcessing instead of dropping a damaged entry', async () => {
         const zip = new JSZip();
         zip.file('ok.jpg', 'x');
-        zip.file('bad.txt', Promise.reject(new Error('corrupt')));
+        zip.file('bad.txt', 'x');
+        zip.files['bad.txt'].async = () => Promise.reject(new Error('corrupt'));
         vi.spyOn(app, 'loadViaLibarchive').mockResolvedValue(zip);
 
         await app.processFile(new File(['x'], 'in.rar'));
@@ -586,7 +587,7 @@ describe('extractFiles', () => {
 
     it('keeps animated PNG and WebP files untouched', async () => {
         const app = await extract({
-            'move.png': '\x89PNG\r\n\x1a\n\0\0\0\x08acTL', 'move.webp': 'RIFF\0\0\0\0WEBPVP8X\n\0\0\0\x02', 'still.webp': 'RIFF\0\0\0\0WEBPVP8 ',
+            'move.png': '.PNG\r\n\x1a\n\0\0\0\x08acTL', 'move.webp': 'RIFF\0\0\0\0WEBPVP8X\n\0\0\0\x02', 'still.webp': 'RIFF\0\0\0\0WEBPVP8 ',
         });
         expect(app.keptFiles.map(f => f.name)).toEqual(['move.png', 'move.webp']);
         expect(app.imageFiles.map(f => f.name)).toEqual(['still.webp']);
