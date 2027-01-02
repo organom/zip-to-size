@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-    { ignores: ['libarchive.js', 'worker-bundle.js', 'node_modules/', 'coverage/', 'test-results/'] },
+    { ignores: ['libarchive.js', 'worker-bundle.js', 'coverage/', 'test-results/'] },
     js.configs.recommended,
     {
         languageOptions: {
@@ -12,7 +12,7 @@ export default [
         },
     },
     {
-        files: ['*.test.js', 'test-helpers.js', 'vitest.config.js', 'playwright.config.js', 'e2e/*.js', 'eslint.config.js'],
-        languageOptions: { globals: { ...globals.node, ...globals.vitest } },
+        files: ['playwright.config.js', 'e2e/*.js'],
+        languageOptions: { globals: globals.node },
     },
 ];

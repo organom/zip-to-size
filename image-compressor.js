@@ -15,6 +15,9 @@ import {
     normalizePath,
     outputFileName,
     fileExtension,
+    decodeFileName,
+    isAnimatedPng,
+    isAnimatedWebp,
     pathWithParents,
     uniquePngName,
     formatFileSize,
@@ -31,8 +34,6 @@ import {
     outputDimensions,
 } from './compression.js';
 
-Archive.init({ workerUrl: './worker-bundle.js' });
-
 const ELEMENT_IDS = [
     'uploadArea', 'fileInput', 'maxSize', 'downloadBtn', 'newFileBtn',
     'progressText', 'progressPercent', 'progressFill',
@@ -42,12 +43,20 @@ const ELEMENT_IDS = [
     'resultIcon', 'resultTitle', 'resultMessage',
 ];
 
-async function isStillGif(name, blob) {
+const ANIMATION_CHECKS = {
+    '.gif': (bytes) => new GifReader(bytes).numFrames() !== 1,
+    '.png': isAnimatedPng,
+    '.webp': isAnimatedWebp,
+};
+
+async function isAnimated(name, extension, blob) {
+    const check = ANIMATION_CHECKS[extension];
+    if (!check) return false;
     try {
-        return new GifReader(new Uint8Array(await blob.arrayBuffer())).numFrames() === 1;
+        return check(new Uint8Array(await blob.arrayBuffer()));
     } catch (error) {
         console.warn(`Failed to read ${name}, keeping it untouched:`, error);
-        return false;
+        return true;
     }
 }
 
@@ -62,7 +71,8 @@ function loadImage(url) {
 
 function canvasToBlob(canvas, mimeType, quality) {
     return new Promise((resolve, reject) => {
-        canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Failed to export canvas')), mimeType, quality);
+        // Browsers that cannot encode the type (WebP in Safari) return a PNG instead
+        canvas.toBlob((blob) => blob?.type === mimeType ? resolve(blob) : reject(new Error('Failed to export canvas')), mimeType, quality);
     });
 }
 
@@ -142,16 +152,17 @@ export class ImageCompressor {
         this.processing = true;
         try {
             this.resetState();
+            this.updateMaxSize();
             this.outputName = outputFileName(file.name);
             this.originalFileSize = file.size;
             this.el.fileName.textContent = file.name;
             this.el.fileSize.textContent = formatFileSize(file.size);
             this.updateStats();
-            this.updateProgress(t('loadingArchive'), 0);
+            this.updateProgress('loadingArchive', 0);
             this.showSection('processingSection');
 
             this.sourceZip = file.name.toLowerCase().endsWith('.zip')
-                ? await JSZip.loadAsync(file)
+                ? await JSZip.loadAsync(file, { decodeFileName })
                 : await this.loadViaLibarchive(file);
             this.sanitizeEntries();
 
@@ -182,7 +193,7 @@ export class ImageCompressor {
     }
 
     async loadViaLibarchive(file) {
-        this.updateProgress(t('extractingArchive'), CONFIG.PROGRESS.EXTRACTING);
+        this.updateProgress('extractingArchive', CONFIG.PROGRESS.EXTRACTING);
         const archive = await withTimeout(Archive.open(file), CONFIG.ARCHIVE_OPEN_TIMEOUT_MS);
         // extractFiles() extracts all entries and returns nested { path: File } object.
         // getFilesArray() then flattens it to [{ file: File, path: "dir/" }].
@@ -213,7 +224,7 @@ export class ImageCompressor {
 
     showSection(name) {
         for (const section of ['uploadSection', 'processingSection', 'resultSection']) {
-            this.el[section].style.display = section === name ? 'block' : 'none';
+            this.el[section].style.display = section === name ? '' : 'none';
         }
     }
 
@@ -222,19 +233,12 @@ export class ImageCompressor {
         const takenNames = new Set(entries.flatMap(([name]) => pathWithParents(name.toLowerCase())));
 
         for (const [name, entry] of entries) {
-            let data;
-            try {
-                data = await entry.async('blob');
-            } catch (error) {
-                console.warn(`Failed to extract ${name}:`, error);
-                continue;
-            }
-
+            const data = await entry.async('blob');
             const extension = fileExtension(name);
             const isImage = IMAGE_EXTENSIONS.has(extension) && !isIgnoredPath(name);
             this.hasImages ||= isImage;
 
-            if (!isImage || (extension === '.gif' && !await isStillGif(name, data))) {
+            if (!isImage || await isAnimated(name, extension, data)) {
                 this.keptFiles.push({ name, data, date: entry.date });
                 continue;
             }
@@ -255,7 +259,7 @@ export class ImageCompressor {
     }
 
     async runCompressionIteration(ratio, iteration) {
-        this.updateProgress(t('compressionIteration', iteration + 1), iterationProgress(iteration));
+        this.updateProgress('compressionIteration', iterationProgress(iteration), iteration + 1);
 
         console.log(`Iteration ${iteration + 1}: ratio=${ratio.toFixed(3)}`);
 
@@ -317,12 +321,12 @@ export class ImageCompressor {
     async compressToTarget(targetZipSizeBytes) {
         const bestZip = await this.findBestZip(targetZipSizeBytes - this.keptZipSize);
         this.addKeptFiles(bestZip);
-        this.updateProgress(t('finalizing'), CONFIG.PROGRESS.FINALIZING);
+        this.updateProgress('finalizing', CONFIG.PROGRESS.FINALIZING);
         return this.generateZipBlob(bestZip, CONFIG.ZIP_FINAL_LEVEL);
     }
 
     async compressImages() {
-        this.updateProgress(t('analyzingImages'), CONFIG.PROGRESS.ANALYZING);
+        this.updateProgress('analyzingImages', CONFIG.PROGRESS.ANALYZING);
 
         const targetZipSizeBytes = this.maxSizeMB * BYTES_PER_MB;
         this.keptZipSize = await this.measureKeptFiles();
@@ -333,7 +337,7 @@ export class ImageCompressor {
 
         console.log(`Final ZIP size: ${(this.compressedSize / BYTES_PER_MB).toFixed(2)} MB`);
 
-        this.updateProgress(t('complete'), CONFIG.PROGRESS.COMPLETE);
+        this.updateProgress('complete', CONFIG.PROGRESS.COMPLETE);
         this.updateStats();
         this.showResults(this.compressedSize > targetZipSizeBytes);
     }
@@ -345,13 +349,15 @@ export class ImageCompressor {
         const avgSize = this.totalOriginalSize / this.imageFiles.length;
 
         for (const imageFile of this.imageFiles) {
+            const { name, outputName, originalData, originalSize } = imageFile;
+            let result = { name, data: originalData };
             try {
-                const compressedData = await this.compressImage(imageFile, perFileRatio(ratio, avgSize, imageFile.originalSize));
-                compressedImages.push({ name: imageFile.outputName, data: compressedData });
+                const data = await this.compressImage(imageFile, perFileRatio(ratio, avgSize, originalSize));
+                if (outputName !== name || data.size < originalSize) result = { name: outputName, data };
             } catch (error) {
-                console.warn(`Failed to compress ${imageFile.name}, using original:`, error);
-                compressedImages.push({ name: imageFile.name, data: imageFile.originalData });
+                console.warn(`Failed to compress ${name}, using original:`, error);
             }
+            compressedImages.push(result);
 
             this.processedImages++;
             this.updateStats();
@@ -386,8 +392,8 @@ export class ImageCompressor {
         }
     }
 
-    updateProgress(text, percent) {
-        this.el.progressText.textContent = text;
+    updateProgress(key, percent, ...args) {
+        this.setTranslatedText(this.el.progressText, key, ...args);
         this.el.progressPercent.textContent = `${Math.round(percent)}%`;
         this.el.progressFill.style.width = `${percent}%`;
     }
@@ -405,9 +411,9 @@ export class ImageCompressor {
         const spaceSaved = originalFileSize - compressedSize;
 
         this.el.finalSize.textContent = formatFileSize(compressedSize);
-        this.el.spaceSaved.textContent = spaceSaved >= 0
+        this.el.spaceSaved.innerHTML = spaceSaved >= 0
             ? `${formatFileSize(spaceSaved)} (${savingsPercent(originalFileSize, compressedSize)}%)`
-            : `+${formatFileSize(-spaceSaved)} (${t('zipOverhead')})`;
+            : `+${formatFileSize(-spaceSaved)} (<span data-i18n="zipOverhead">${t('zipOverhead')}</span>)`;
 
         this.el.resultIcon.className = overTarget ? 'fas fa-exclamation-triangle' : 'fas fa-check-circle';
         this.setTranslatedText(this.el.resultTitle, overTarget ? 'targetNotReached' : 'compressionComplete');
@@ -416,9 +422,10 @@ export class ImageCompressor {
         this.showSection('resultSection');
     }
 
-    setTranslatedText(element, key) {
+    setTranslatedText(element, key, ...args) {
         element.dataset.i18n = key;
-        element.textContent = t(key);
+        element.dataset.i18nArgs = args;
+        element.textContent = t(key, ...args);
     }
 
     downloadCompressedZip() {

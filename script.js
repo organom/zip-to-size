@@ -10,7 +10,7 @@ function applyTheme(dark) {
 
 function applyTranslations() {
     document.querySelectorAll('[data-i18n]').forEach(el => {
-        el.textContent = t(el.dataset.i18n);
+        el.textContent = t(el.dataset.i18n, el.dataset.i18nArgs);
     });
     document.documentElement.lang = getLang();
     document.title = t('title');
@@ -21,8 +21,7 @@ function applyTranslations() {
 
 // Initialize the application
 document.addEventListener('DOMContentLoaded', () => {
-    const version = document.querySelector('meta[name="app-version"]')?.content;
-    if (version) document.getElementById('appVersion').textContent = `v${version}`;
+    document.getElementById('appVersion').textContent = `v${document.querySelector('meta[name="app-version"]').content}`;
 
     const savedTheme = readSetting('theme');
     applyTheme(savedTheme ? savedTheme === 'dark' : globalThis.matchMedia('(prefers-color-scheme: dark)').matches);

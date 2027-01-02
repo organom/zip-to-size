@@ -81,10 +81,6 @@ describe('t / setLang', () => {
         expect(i18n.t('compressionIteration', 3)).toBe('Compression iteration 3...');
     });
 
-    it('returns the key itself when it is unknown', () => {
-        expect(i18n.t('noSuchKey')).toBe('noSuchKey');
-    });
-
     it('switches language and persists it', () => {
         i18n.setLang('pt');
         expect(i18n.getLang()).toBe('pt');
@@ -97,16 +93,5 @@ describe('t / setLang', () => {
         i18n.setLang('fr');
         expect(i18n.getLang()).toBe('en');
         expect(localStorage.getItem('ziptosize-lang')).toBeNull();
-    });
-
-    it('falls back to en when the current language lacks a key', () => {
-        i18n.setLang('de');
-        const saved = i18n.TRANSLATIONS.de.finalSize;
-        delete i18n.TRANSLATIONS.de.finalSize;
-        try {
-            expect(i18n.t('finalSize')).toBe('Final Size');
-        } finally {
-            i18n.TRANSLATIONS.de.finalSize = saved;
-        }
     });
 });

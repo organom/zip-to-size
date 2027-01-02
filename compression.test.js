@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
     CONFIG,
     MIME_TYPES,
-    IMAGE_EXTENSIONS,
+    decodeFileName,
+    isAnimatedPng,
+    isAnimatedWebp,
     QUALITY_FORMATS,
     formatFileSize,
     isIgnoredPath,
@@ -49,7 +51,7 @@ describe('CONFIG', () => {
     });
 });
 
-// ─── MIME_TYPES / IMAGE_EXTENSIONS ──────────────────────────────────────────
+// ─── MIME_TYPES ─────────────────────────────────────────────────────────────
 
 describe('MIME_TYPES', () => {
     it('maps jpeg extensions to image/jpeg', () => {
@@ -67,16 +69,46 @@ describe('MIME_TYPES', () => {
         expect(MIME_TYPES['.bmp']).toBe('image/png');
     });
 
-    it('IMAGE_EXTENSIONS contains all MIME_TYPES keys', () => {
-        for (const ext of Object.keys(MIME_TYPES)) {
-            expect(IMAGE_EXTENSIONS.has(ext)).toBe(true);
-        }
-    });
-
     it('QUALITY_FORMATS only includes jpeg and webp', () => {
         expect(QUALITY_FORMATS.has('image/jpeg')).toBe(true);
         expect(QUALITY_FORMATS.has('image/webp')).toBe(true);
         expect(QUALITY_FORMATS.has('image/png')).toBe(false);
+    });
+});
+
+// ─── decodeFileName ──────────────────────────────────────────────────────────
+
+describe('decodeFileName', () => {
+    it.each([
+        ['plain ASCII', [0x61, 0x2e, 0x6a, 0x70, 0x67], 'a.jpg'],
+        ['UTF-8', [0xc3, 0xa9], 'é'],
+        ['Windows OEM names', [0x53, 0xc6, 0x6f, 0x20, 0x81, 0xe1, 0xff], 'São üß\xa0'],
+    ])('reads %s', (_, bytes, expected) => {
+        expect(decodeFileName(Uint8Array.from(bytes))).toBe(expected);
+    });
+});
+
+// ─── Animated images ─────────────────────────────────────────────────────────
+
+describe('isAnimatedPng / isAnimatedWebp', () => {
+    const bytes = (text) => Uint8Array.from(text, char => char.charCodeAt(0));
+    const PNG_START = '\x89PNG\r\n\x1a\n\0\0\0\x01IHDRxcrc4';
+
+    it.each([
+        ['acTL before the image data', `${PNG_START}\0\0\0\0acTLcrc4\0\0\0\0IDAT`, true],
+        ['image data first', `${PNG_START}\0\0\0\0IDATcrc4\0\0\0\0acTL`, false],
+        ['neither', PNG_START, false],
+        ['nothing', '', false],
+    ])('PNG with %s', (_, text, expected) => {
+        expect(isAnimatedPng(bytes(text))).toBe(expected);
+    });
+
+    it.each([
+        ['the animation flag', 'RIFF1234WEBPVP8X1234\x12', true],
+        ['other flags only', 'RIFF1234WEBPVP8X1234\x10', false],
+        ['the simple format', 'RIFF1234WEBPVP8 1234\x02', false],
+    ])('WebP with %s', (_, text, expected) => {
+        expect(isAnimatedWebp(bytes(text))).toBe(expected);
     });
 });
 

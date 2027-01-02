@@ -43,7 +43,6 @@ function readImage(page, buffer, type) {
 
 async function compress(page, file) {
     await page.locator('#maxSize').fill(String(TARGET_MB));
-    await page.locator('#maxSize').blur();
     await page.locator('#fileInput').setInputFiles(file);
     await expect(page.locator('#resultTitle')).toBeVisible({ timeout: 45_000 });
     await expect(page.locator('#resultTitle')).toHaveText('Compression Complete!');
@@ -99,6 +98,17 @@ for (const [format, file] of [
         }
     });
 }
+
+test('keeps WebP images in WebP format', async ({ page }) => {
+    const archive = await JSZip.loadAsync(await readFile(fixture('sample.zip')));
+    archive.file('photo.webp', await readFile(fixture('photo.webp')));
+    const buffer = await archive.generateAsync({ type: 'nodebuffer' });
+
+    const output = await compress(page, { name: 'webp.zip', mimeType: 'application/zip', buffer });
+    const bytes = await output.file('photo.webp').async('nodebuffer');
+    expect(bytes.toString('latin1', 8, 12)).toBe('WEBP');
+    await readImage(page, bytes, 'image/webp');
+});
 
 test('reaches the target size when one photo dominates the archive', async ({ page }) => {
     const archive = await JSZip.loadAsync(await readFile(fixture('sample.zip')));

@@ -100,7 +100,7 @@ const SUPPORTED_LANGS = Object.keys(TRANSLATIONS);
 
 function detectLang() {
     const saved = readSetting('lang');
-    if (saved && SUPPORTED_LANGS.includes(saved)) return saved;
+    if (SUPPORTED_LANGS.includes(saved)) return saved;
     const browser = (navigator.language || 'en').substring(0, 2).toLowerCase();
     return SUPPORTED_LANGS.includes(browser) ? browser : 'en';
 }
@@ -108,8 +108,8 @@ function detectLang() {
 let currentLang = detectLang();
 
 export function t(key, ...args) {
-    const val = TRANSLATIONS[currentLang][key] ?? TRANSLATIONS.en[key];
-    return typeof val === 'function' ? val(...args) : (val ?? key);
+    const val = TRANSLATIONS[currentLang][key];
+    return typeof val === 'function' ? val(...args) : val;
 }
 
 export function setLang(lang) {

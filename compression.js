@@ -37,7 +37,7 @@ export const MIN_ZIP_DATE = new Date(Date.UTC(1980, 0, 1));
 
 export const BYTES_PER_MB = 1024 * 1024;
 
-export const ARCHIVE_EXTENSIONS = ['.zip', '.rar', '.7z', '.tar', '.gz', '.bz2', '.xz', '.tar.gz', '.tar.bz2', '.tar.xz'];
+export const ARCHIVE_EXTENSIONS = ['.zip', '.rar', '.7z', '.tar', '.gz', '.bz2', '.xz'];
 
 // Map extensions to their correct MIME types for canvas export
 export const MIME_TYPES = {
@@ -87,6 +87,35 @@ export function outputFileName(inputName) {
 
 export function fileExtension(filename) {
     return filename.substring(filename.lastIndexOf('.')).toLowerCase();
+}
+
+const CP850_UPPER_HALF = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐'
+    + '└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\xad±‗¾¶§÷¸°¨·¹³²■\xa0';
+
+// For ZIP entry names not flagged as UTF-8: Windows writes them in the OEM code page
+export function decodeFileName(bytes) {
+    try {
+        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+        return Array.from(bytes, byte => byte < 128 ? String.fromCharCode(byte) : CP850_UPPER_HALF[byte - 128]).join('');
+    }
+}
+
+const fourCC = (bytes, offset) => String.fromCharCode(...bytes.subarray(offset, offset + 4));
+
+// Animated PNGs have an acTL chunk before the image data
+export function isAnimatedPng(bytes) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let offset = 8; offset + 8 <= bytes.length; offset += 12 + view.getUint32(offset)) {
+        const type = fourCC(bytes, offset + 4);
+        if (type === 'acTL') return true;
+        if (type === 'IDAT') return false;
+    }
+    return false;
+}
+
+export function isAnimatedWebp(bytes) {
+    return fourCC(bytes, 12) === 'VP8X' && (bytes[20] & 2) !== 0;
 }
 
 export function pathWithParents(path) {

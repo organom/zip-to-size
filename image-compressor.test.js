@@ -5,7 +5,7 @@ import { ARCHIVE_EXTENSIONS, CONFIG } from './compression.js';
 import { Archive } from './libarchive.js';
 import { makeCompressor } from './test-helpers.js';
 
-vi.mock('./libarchive.js', () => ({ Archive: { init: vi.fn(), open: vi.fn() } }));
+vi.mock('./libarchive.js', () => ({ Archive: { open: vi.fn() } }));
 vi.mock('./i18n.js', () => ({ t: (key, ...args) => (args.length ? `${key}:${args.join(',')}` : key) }));
 
 function makeGif(frameCount) {
@@ -14,8 +14,6 @@ function makeGif(frameCount) {
     for (let i = 0; i < frameCount; i++) writer.addFrame(0, 0, 1, 1, [i % 2]);
     return buffer.slice(0, writer.end());
 }
-
-const initCalls = [...Archive.init.mock.calls];
 
 const imageFile = { name: 'a.jpg', outputName: 'a.jpg', extension: '.jpg', originalData: new Blob(['abc']), originalSize: 3 };
 
@@ -38,10 +36,6 @@ describe('constructor', () => {
     it('sets the file input accept list from ARCHIVE_EXTENSIONS', () => {
         const app = makeCompressor();
         expect(app.el.fileInput.accept).toBe(ARCHIVE_EXTENSIONS.join(','));
-    });
-
-    it('points libarchive at the vendored worker', () => {
-        expect(initCalls).toEqual([[{ workerUrl: './worker-bundle.js' }]]);
     });
 });
 
@@ -121,14 +115,14 @@ describe('showSection', () => {
 
     it('shows the named section and hides others', () => {
         app.showSection('processingSection');
-        expect(document.getElementById('processingSection').style.display).toBe('block');
+        expect(document.getElementById('processingSection').style.display).toBe('');
         expect(document.getElementById('uploadSection').style.display).toBe('none');
         expect(document.getElementById('resultSection').style.display).toBe('none');
     });
 
     it('can switch to resultSection', () => {
         app.showSection('resultSection');
-        expect(document.getElementById('resultSection').style.display).toBe('block');
+        expect(document.getElementById('resultSection').style.display).toBe('');
         expect(document.getElementById('uploadSection').style.display).toBe('none');
     });
 });
@@ -150,6 +144,7 @@ describe('showResults', () => {
         app.compressedSize = 1000;
         app.showResults();
         expect(document.getElementById('spaceSaved').textContent).toBe('+500 Bytes (zipOverhead)');
+        expect(document.querySelector('#spaceSaved [data-i18n]').dataset.i18n).toBe('zipOverhead');
     });
 });
 
@@ -170,7 +165,7 @@ describe('over-target warning', () => {
         expect(app.el.resultTitle.dataset.i18n).toBe(expected[1]);
         expect(app.el.resultMessage.dataset.i18n).toBe(expected[2]);
         expect(app.finalZipBlob).toEqual({ size });
-        expect(app.el.resultSection.style.display).toBe('block');
+        expect(app.el.resultSection.style.display).toBe('');
     });
 
     it('goes away for the next result within target', () => {
@@ -195,7 +190,7 @@ describe('resetApplication', () => {
         expect(app.processedImages).toBe(0);
         expect(app.finalZipBlob).toBeNull();
         expect(app.sourceZip).toBeNull();
-        expect(document.getElementById('uploadSection').style.display).toBe('block');
+        expect(document.getElementById('uploadSection').style.display).toBe('');
     });
 });
 
@@ -268,7 +263,7 @@ describe('upload area and file input events', () => {
 
         app.el.newFileBtn.click();
         expect(app.finalZipBlob).toBeNull();
-        expect(app.el.uploadSection.style.display).toBe('block');
+        expect(app.el.uploadSection.style.display).toBe('');
     });
 });
 
@@ -302,7 +297,7 @@ describe('processFile', () => {
         expect(app.el.originalSize.textContent).toBe(`${file.size} Bytes`);
         expect(app.el.imagesProcessed.textContent).toBe('0/1');
         expect(app.imageFiles.map(f => f.name)).toEqual(['a.jpg']);
-        expect(app.el.processingSection.style.display).toBe('block');
+        expect(app.el.processingSection.style.display).toBe('');
         expect(app.showError).not.toHaveBeenCalled();
     });
 
@@ -401,7 +396,40 @@ describe('processFile', () => {
         await app.processFile(new File(['x'], 'in.tar'));
 
         expect(app.showError).toHaveBeenCalledWith('errorProcessing');
-        expect(app.el.uploadSection.style.display).toBe('block');
+        expect(app.el.uploadSection.style.display).toBe('');
+    });
+
+    it('shows errorProcessing instead of dropping a damaged entry', async () => {
+        const zip = new JSZip();
+        zip.file('ok.jpg', 'x');
+        zip.file('bad.txt', Promise.reject(new Error('corrupt')));
+        vi.spyOn(app, 'loadViaLibarchive').mockResolvedValue(zip);
+
+        await app.processFile(new File(['x'], 'in.rar'));
+
+        expect(app.showError).toHaveBeenCalledWith('errorProcessing');
+        expect(app.finalZipBlob).toBeNull();
+    });
+
+    it('reads ZIP entry names written by Windows', async () => {
+        const zip = new JSZip();
+        zip.file('ma__.jpg', 'x');
+        const data = await zip.generateAsync({ type: 'uint8array' });
+        for (let i = 0; i < data.length; i++) {
+            if (data[i] === 0x5f && data[i + 1] === 0x5f) data.set([0x87, 0xc6], i);
+        }
+        vi.spyOn(app, 'compressImages').mockResolvedValue();
+
+        await app.processFile(new File([data], 'in.zip'));
+
+        expect(app.imageFiles.map(f => f.name)).toEqual(['maçã.jpg']);
+    });
+
+    it('uses a target size that was typed without leaving the field', async () => {
+        vi.spyOn(app, 'loadViaLibarchive').mockReturnValue(new Promise(() => {}));
+        app.el.maxSize.value = '7';
+        app.processFile(new File(['x'], 'in.rar'));
+        expect(app.maxSizeMB).toBe(7);
     });
 
     it('ignores a second file while one is processing, then accepts another', async () => {
@@ -556,19 +584,12 @@ describe('extractFiles', () => {
         expect(app.imageFiles[1].originalSize).toBe(2);
     });
 
-    it('skips entries whose extraction fails', async () => {
-        const app = makeCompressor();
-        app.sourceZip = {
-            files: {
-                'bad.jpg': { dir: false, async: () => Promise.reject(new Error('corrupt')) },
-                'ok.png': { dir: false, async: async () => new Blob(['ok']) },
-            },
-        };
-
-        await app.extractFiles();
-
-        expect(app.imageFiles.map(f => f.name)).toEqual(['ok.png']);
-        expect(console.warn).toHaveBeenCalled();
+    it('keeps animated PNG and WebP files untouched', async () => {
+        const app = await extract({
+            'move.png': '\x89PNG\r\n\x1a\n\0\0\0\x08acTL', 'move.webp': 'RIFF\0\0\0\0WEBPVP8X\n\0\0\0\x02', 'still.webp': 'RIFF\0\0\0\0WEBPVP8 ',
+        });
+        expect(app.keptFiles.map(f => f.name)).toEqual(['move.png', 'move.webp']);
+        expect(app.imageFiles.map(f => f.name)).toEqual(['still.webp']);
     });
 });
 
@@ -715,6 +736,7 @@ describe('runCompressionIteration', () => {
         expect(Object.keys(zip.files)).toEqual(['a.jpg']);
         expect(app.compressedSize).toBe(zipSize);
         expect(app.el.progressText.textContent).toBe('compressionIteration:2');
+        expect({ ...app.el.progressText.dataset }).toEqual({ i18n: 'compressionIteration', i18nArgs: '2' });
     });
 });
 
@@ -826,7 +848,7 @@ describe('compressImages', () => {
         expect(app.el.imagesProcessed.textContent).toBe('1/1');
         expect(app.el.progressText.textContent).toBe('complete');
         expect(app.el.progressPercent.textContent).toBe('100%');
-        expect(app.el.resultSection.style.display).toBe('block');
+        expect(app.el.resultSection.style.display).toBe('');
     });
 
     it('finalizes the best zip at the final level and shows results', async () => {
@@ -852,7 +874,7 @@ describe('compressImages', () => {
         expect(app.el.compressedSize.textContent).toBe('1000 Bytes');
         expect(app.el.savingsPercent.textContent).toBe('75.0%');
         expect(app.el.spaceSaved.textContent).toBe('2.93 KB (75.0%)');
-        expect(app.el.resultSection.style.display).toBe('block');
+        expect(app.el.resultSection.style.display).toBe('');
     });
 });
 
@@ -892,6 +914,23 @@ describe('compressAllImages', () => {
         expect(result[0].data.size).toBe(3);
         expect(result[1].data.size).toBe(2);
         expect(app.el.imagesProcessed.textContent).toBe('2/2');
+    });
+});
+
+describe('compressAllImages with a result that is not smaller', () => {
+    it.each([
+        ['a.png', 'a.png', 'the original'],
+        ['a.bmp', 'a.png', 'the converted image'],
+    ])('for %s saved as %s uses %s', async (name, outputName, used) => {
+        const app = makeCompressor();
+        app.imageFiles = [{ ...imageFile, name, outputName }];
+        const converted = new Blob(['abc']);
+        vi.spyOn(app, 'compressImage').mockResolvedValue(converted);
+
+        const [result] = await app.compressAllImages(0.5);
+
+        expect(result).toEqual({ name: outputName, data: expect.any(Blob) });
+        expect(result.data).toBe(used === 'the original' ? imageFile.originalData : converted);
     });
 });
 
@@ -965,7 +1004,7 @@ describe('renderToBlob', () => {
     beforeEach(() => {
         ctx = { drawImage: vi.fn() };
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx);
-        toBlob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb) { cb(new Blob(['out'])); });
+        toBlob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb, type) => cb(new Blob(['out'], { type })));
     });
 
     it('scales by sqrt(ratio) and exports with the mapped MIME type and quality', async () => {
@@ -993,6 +1032,12 @@ describe('renderToBlob', () => {
         toBlob.mockImplementation((cb) => cb(null));
         const app = makeCompressor();
         await expect(app.renderToBlob({ width: 100, height: 100 }, { extension: '.jpg' }, 1)).rejects.toThrow('Failed to export canvas');
+    });
+
+    it('rejects a PNG returned by a browser that cannot encode WebP', async () => {
+        toBlob.mockImplementation((cb) => cb(new Blob(['out'], { type: 'image/png' })));
+        const app = makeCompressor();
+        await expect(app.renderToBlob({ width: 100, height: 100 }, { extension: '.webp' }, 1)).rejects.toThrow('Failed to export canvas');
     });
 });
 

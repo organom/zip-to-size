@@ -10,9 +10,9 @@ Initial commit generated in Manus (https://manus.ai) and improved upon mainly wi
 ## 🌟 Features
 
 - **Client-side Processing**: All compression happens in your browser - no server uploads required
-- **Multi-format Archive Support**: Upload ZIP, RAR, 7z, TAR, GZ, BZ2, XZ archives containing images
+- **Multi-format Archive Support**: Upload ZIP, RAR, 7z and TAR archives (also GZ, BZ2 or XZ compressed TAR) containing images
 - **Smart Compression**: Iteratively adjusts image dimensions and quality to fit within the target ZIP size (converges to 80–100% of target); larger-than-average files are compressed more aggressively
-- **Format Preservation**: Maintains original file formats (JPEG, PNG, WebP). BMP and still GIF images are converted to PNG (Canvas API limitation) and renamed to `.png`; animated GIFs are left untouched
+- **Format Preservation**: Maintains original file formats (JPEG, PNG, WebP). BMP and still GIF images are converted to PNG (Canvas API limitation) and renamed to `.png`; animated GIF, PNG and WebP images are left untouched. Safari cannot create WebP, so there WebP images keep their original size
 - **Other Files Kept**: Non-image files stay in the archive, and their size counts toward the target
 - **Always outputs ZIP**: Output is always a standard ZIP file named `<original>-compressed.zip`
 - **Modern UI**: Clean, responsive design with smooth animations
@@ -51,17 +51,17 @@ The tool uses an iterative convergence approach:
 1. **Extraction**: Reads all images from the archive and records their sizes
 2. **Skip check**: If the images total at most 85% of the space left by the other files and the re-zipped archive fits the target, uses it as is: re-zips at max compression and finishes immediately
 3. **Initial ratio**: Calculates a starting compression ratio (`85% of (target size - other files) / total image size`)
-4. **Iterative passes**: Each pass compresses every image — scaling dimensions by `sqrt(ratio)` and adjusting JPEG/WebP quality proportionally — with larger-than-average files receiving a more aggressive per-file ratio, the more so the lower the overall ratio; then test-zips the result and checks its size
+4. **Iterative passes**: Each pass compresses every image — scaling dimensions by `sqrt(ratio)` and limiting the longest side to 2048 px, and adjusting JPEG/WebP quality proportionally — with larger-than-average files receiving a more aggressive per-file ratio, the more so the lower the overall ratio; an image that would not get smaller keeps its original file; then test-zips the result and checks its size
 5. **Ratio adjustment**: If the result is over target, the ratio is reduced by 15%; if under, it is increased by 10%, never past the original image size. Images are not shrunk below 50 px and never enlarged
 6. **Convergence**: The loop stops when the result lands between 80–100% of the space left for images, when the ratio reaches its limit (5% or 100%), after 3 consecutive failed iterations, or after 50 iterations
-7. **Final assembly**: Adds the non-image files and animated GIFs, and re-zips the best result at maximum compression level. If it is still over the target, the result screen shows a warning and the ZIP can be downloaded anyway
+7. **Final assembly**: Adds the non-image files and animated images, and re-zips the best result at maximum compression level. If it is still over the target, the result screen shows a warning and the ZIP can be downloaded anyway
 
 ### Supported Formats
 
-- **Archive input**: ZIP, RAR (v4/v5), 7z, TAR, GZ, BZ2, XZ and more (via libarchive WebAssembly)
+- **Archive input**: ZIP, RAR (v4/v5), 7z, TAR, TAR.GZ, TAR.BZ2, TAR.XZ and more (via libarchive WebAssembly)
 - **Archive output**: always ZIP (`<original>-compressed.zip`)
 - **Image formats (input)**: JPEG, PNG, GIF, BMP, WebP
-- **Image formats (output)**: JPEG, PNG, WebP preserved as-is; BMP and still GIF converted to PNG; animated GIF untouched
+- **Image formats (output)**: JPEG, PNG, WebP preserved as-is; BMP and still GIF converted to PNG; animated GIF, PNG and WebP untouched
 
 ## 🎨 Design Features
 
@@ -81,7 +81,7 @@ The tool uses an iterative convergence approach:
 - **100% Client-side**: No files are uploaded to any server
 - **Local Processing**: All compression happens in your browser
 - **No Data Collection**: No user data is stored or transmitted
-- **Secure**: Works entirely offline after initial page load (JSZip, omggif, Font Awesome and Google Fonts are loaded from CDNs)
+- **Secure**: ZIP files work offline after the initial page load; for other formats libarchive is loaded on first use (JSZip, omggif, Font Awesome and Google Fonts are loaded from CDNs)
 
 ## 📱 Browser Compatibility
 
@@ -90,6 +90,8 @@ The tool uses an iterative convergence approach:
 - Safari 15+
 - Edge 88+
 - Mobile browsers with modern JavaScript support
+
+Archives other than ZIP need Chrome or Edge 119+, Firefox 121+ or Safari 17.4+.
 
 ## 🚀 Deployment
 

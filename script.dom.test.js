@@ -5,7 +5,7 @@ import JSZip from 'jszip';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { loadIndexHtml } from './test-helpers.js';
 
-vi.mock('./libarchive.js', () => ({ Archive: { init: () => {}, open: vi.fn() } }));
+vi.mock('./libarchive.js', () => ({ Archive: { open: vi.fn() } }));
 
 let registered = [];
 
@@ -52,14 +52,6 @@ describe('bootstrap', () => {
         await boot();
         const version = document.querySelector('meta[name="app-version"]').content;
         expect($('appVersion').textContent).toBe(`v${version}`);
-    });
-
-    it('leaves the version empty without the meta tag', async () => {
-        await boot();
-        document.querySelector('meta[name="app-version"]').remove();
-        $('appVersion').textContent = '';
-        document.dispatchEvent(new Event('DOMContentLoaded'));
-        expect($('appVersion').textContent).toBe('');
     });
 });
 
@@ -148,6 +140,13 @@ describe('translations', () => {
         expect(localStorage.getItem('ziptosize-lang')).toBe('de');
         const active = [...document.querySelectorAll('.lang-btn.active')].map(b => b.dataset.lang);
         expect(active).toEqual(['de']);
+    });
+
+    it('switches the language of a text with a number', async () => {
+        await boot();
+        Object.assign($('progressText').dataset, { i18n: 'compressionIteration', i18nArgs: '3' });
+        document.querySelector('.lang-btn[data-lang="pt"]').click();
+        expect($('progressText').textContent).toBe('Iteração de compressão 3...');
     });
 
     it('translates every data-i18n element in index.html', async () => {
