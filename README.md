@@ -51,7 +51,7 @@ The tool uses an iterative convergence approach:
 1. **Extraction**: Reads all images from the archive and records their sizes
 2. **Skip check**: If the images total at most 85% of the space left by the other files and the re-zipped archive fits the target, uses it as is: re-zips at max compression and finishes immediately
 3. **Initial ratio**: Calculates a starting compression ratio (`85% of (target size - other files) / total image size`)
-4. **Iterative passes**: Each pass compresses every image — scaling dimensions by `sqrt(ratio)` and limiting the longest side to 2048 px, and adjusting JPEG/WebP quality proportionally — with larger-than-average files receiving a more aggressive per-file ratio, the more so the lower the overall ratio; an image that would not get smaller keeps its original file; then test-zips the result and checks its size
+4. **Iterative passes**: Each pass compresses every image — scaling dimensions by `sqrt(ratio)` and limiting the longest side to 2048 px, and adjusting JPEG/WebP quality proportionally — with larger-than-average files receiving a more aggressive per-file ratio, the more so the lower the overall ratio; an image that would not get smaller keeps its original file (except BMP and GIF images, which always become PNG); then test-zips the result and checks its size
 5. **Ratio adjustment**: If the result is over target, the ratio is reduced by 15%; if under, it is increased by 10%, never past the original image size. Images are not shrunk below 50 px and never enlarged
 6. **Convergence**: The loop stops when the result lands between 80–100% of the space left for images, when the ratio reaches its limit (5% or 100%), after 3 consecutive failed iterations, or after 50 iterations
 7. **Final assembly**: Adds the non-image files and animated images, and re-zips the best result at maximum compression level. If it is still over the target, the result screen shows a warning and the ZIP can be downloaded anyway
@@ -152,6 +152,7 @@ zip-to-size/
 ├── compression.integration.test.js     # Integration tests
 ├── e2e/                                # Playwright end-to-end tests and sample archives
 ├── vitest.config.js                    # Vitest configuration
+├── eslint.config.js                    # ESLint configuration
 ├── playwright.config.js                # Playwright configuration
 ├── package.json                        # Node dependencies (dev/test only)
 └── README.md                           # This file
