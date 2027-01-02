@@ -28,6 +28,7 @@ async function boot({ theme = null, lang = null, prefersDark = false, language =
     delete document.documentElement.dataset.theme;
     track(document);
     track(window);
+    await import('./theme.js');
     await import('./script.js');
     document.dispatchEvent(new Event('DOMContentLoaded'));
 }

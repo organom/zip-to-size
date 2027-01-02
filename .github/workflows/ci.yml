@@ -13,7 +13,7 @@ concurrency:
 
 env:
   SITE_FILES: >-
-    styles.css script.js i18n.js storage.js compression.js image-compressor.js
+    styles.css theme.js script.js i18n.js storage.js compression.js image-compressor.js
     libarchive.js libarchive.wasm worker-bundle.js
 
 jobs:

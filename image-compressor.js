@@ -234,10 +234,16 @@ export class ImageCompressor {
     }
 
     async extractFiles() {
-        const entries = Object.entries(this.sourceZip.files).filter(([, entry]) => !entry.dir);
+        const entries = Object.entries(this.sourceZip.files);
         const takenNames = new Set(entries.flatMap(([name]) => pathWithParents(name.toLowerCase())));
 
         for (const [name, entry] of entries) {
+            if (entry.dir) {
+                const isEmpty = !entries.some(([other]) => other !== name && other.startsWith(name));
+                if (isEmpty) this.keptFiles.push({ name, data: null, date: entry.date, dir: true });
+                continue;
+            }
+
             const data = await entry.async('blob');
             const extension = fileExtension(name);
             const isImage = IMAGE_EXTENSIONS.has(extension) && !isIgnoredPath(name);
@@ -313,7 +319,7 @@ export class ImageCompressor {
     }
 
     addKeptFiles(zip) {
-        for (const { name, data, date } of this.keptFiles) zip.file(name, data, { date, createFolders: false });
+        for (const { name, data, date, dir } of this.keptFiles) zip.file(name, data, { date, dir, createFolders: false });
     }
 
     async measureKeptFiles() {

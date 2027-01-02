@@ -74,7 +74,8 @@ body {
     align-items: center;
     justify-content: center;
     gap: 15px;
-    margin-bottom: 15px;
+    width: fit-content;
+    margin: 0 auto 15px;
     text-decoration: none;
 }
 

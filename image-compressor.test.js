@@ -566,6 +566,15 @@ describe('extractFiles', () => {
         expect(app.imageFiles[0].outputName).toBe('scan-1.png');
     });
 
+    it('keeps only empty folders', async () => {
+        const app = makeCompressor();
+        app.sourceZip = new JSZip();
+        app.sourceZip.folder('a/empty');
+        app.sourceZip.file('b/photo.jpg', 'x');
+        await app.extractFiles();
+        expect(app.keptFiles.map(f => [f.name, f.dir])).toEqual([['a/empty/', true]]);
+    });
+
     it('warns about a GIF it cannot check', async () => {
         vi.stubGlobal('GifReader', undefined);
         const app = await extract({ 'still.gif': makeGif(1) });
@@ -625,6 +634,7 @@ describe('kept files', () => {
         zip.file('docs/notes.txt', notes, { date });
         zip.file('__MACOSX/._photo.jpg', 'meta');
         zip.file('move.gif', makeGif(2));
+        zip.folder('docs/empty');
         const seen = [];
         vi.spyOn(app, 'compressImage').mockImplementation(async (_, ratio) => {
             seen.push(ratio);
@@ -636,6 +646,7 @@ describe('kept files', () => {
         const output = await JSZip.loadAsync(app.finalZipBlob);
         const names = Object.keys(output.files).filter(name => !output.files[name].dir);
         expect(names.sort()).toEqual(['__MACOSX/._photo.jpg', 'docs/notes.txt', 'move.gif', 'photo.jpg']);
+        expect(output.files['docs/empty/'].dir).toBe(true);
         expect(await output.file('docs/notes.txt').async('string')).toBe(notes);
         expect(output.file('docs/notes.txt').date).toEqual(date);
         expect(await output.file('move.gif').async('uint8array')).toEqual(makeGif(2));

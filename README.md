@@ -49,7 +49,7 @@ The application is deployed and available at: **https://ricardo.heptasoft.com/zi
 The tool uses an iterative convergence approach:
 
 1. **Extraction**: Reads all images from the archive and records their sizes
-2. **Skip check**: If the images total at most 85% of the space left by the other files and the re-zipped archive fits the target, uses it as is: re-zips at max compression and finishes immediately
+2. **Skip check**: If the images total at most 85% of the space left by the other files and the re-zipped archive fits the target, uses it as is and finishes immediately, without recompressing any image
 3. **Initial ratio**: Calculates a starting compression ratio (`85% of (target size - other files) / total image size`)
 4. **Iterative passes**: Each pass compresses every image — scaling dimensions by `sqrt(ratio)` and limiting the longest side to 2048 px, and adjusting JPEG/WebP quality proportionally — with larger-than-average files receiving a more aggressive per-file ratio, the more so the lower the overall ratio; an image that would not get smaller keeps its original file (except BMP and GIF images, which always become PNG); then test-zips the result and checks its size
 5. **Ratio adjustment**: If the result is over target, the ratio is reduced by 15%; if under, it is increased by 10%, never past the original image size. Images are not shrunk below 50 px and never enlarged
@@ -136,6 +136,7 @@ The suite includes:
 zip-to-size/
 ├── index.html                          # Main HTML file
 ├── styles.css                          # CSS styles and animations
+├── theme.js                            # Sets the theme before the first paint
 ├── script.js                           # UI bootstrap: theme, language, shortcuts
 ├── image-compressor.js                 # ImageCompressor: archive loading, compression loop, DOM updates
 ├── compression.js                      # Pure compression logic and constants

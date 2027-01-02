@@ -1,6 +1,6 @@
 import { t, setLang, getLang } from './i18n.js';
 import { ImageCompressor } from './image-compressor.js';
-import { readSetting, writeSetting } from './storage.js';
+import { writeSetting } from './storage.js';
 
 function applyTheme(dark) {
     document.documentElement.dataset.theme = dark ? 'dark' : '';
@@ -24,8 +24,7 @@ function applyTranslations() {
 document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('appVersion').textContent = `v${document.querySelector('meta[name="app-version"]').content}`;
 
-    const savedTheme = readSetting('theme');
-    applyTheme(savedTheme ? savedTheme === 'dark' : globalThis.matchMedia('(prefers-color-scheme: dark)').matches);
+    applyTheme(document.documentElement.dataset.theme === 'dark');
 
     document.getElementById('themeBtn').addEventListener('click', () => {
         applyTheme(document.documentElement.dataset.theme !== 'dark');
