@@ -29,7 +29,7 @@
 
         <main class="main-content">
             <div class="upload-section" id="uploadSection">
-                <div class="upload-area" id="uploadArea">
+                <div class="upload-area" id="uploadArea" role="button" tabindex="0">
                     <div class="upload-icon">
                         <i class="fas fa-cloud-upload-alt"></i>
                     </div>
@@ -65,7 +65,7 @@
 
                 <div class="progress-container">
                     <div class="progress-header">
-                        <span id="progressText">-</span>
+                        <span id="progressText" role="status">-</span>
                         <span id="progressPercent">0%</span>
                     </div>
                     <div class="progress-bar">
@@ -98,7 +98,7 @@
                     <div class="result-icon">
                         <i class="fas fa-check-circle" id="resultIcon"></i>
                     </div>
-                    <h2 id="resultTitle" data-i18n="compressionComplete">Compression Complete!</h2>
+                    <h2 id="resultTitle" tabindex="-1" data-i18n="compressionComplete">Compression Complete!</h2>
                     <p id="resultMessage" data-i18n="successMsg">Your images have been successfully compressed</p>
 
                     <div class="result-stats">

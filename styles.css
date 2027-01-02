@@ -6,7 +6,6 @@
     --warning-color: #f59e0b;
     --text-primary: #1e293b;
     --text-secondary: #64748b;
-    --text-light: #94a3b8;
     --background: #ffffff;
     --surface: #f8fafc;
     --border: #e2e8f0;
@@ -21,7 +20,6 @@
     --accent-color: #34d399;
     --text-primary: #f1f5f9;
     --text-secondary: #94a3b8;
-    --text-light: #475569;
     --background: #0f172a;
     --surface: #1e293b;
     --border: #334155;
@@ -143,7 +141,7 @@ body {
     color: var(--primary-color);
 }
 
-.lang-btn.active {
+.lang-btn[aria-pressed="true"] {
     background: var(--gradient);
     border-color: transparent;
     color: white;
@@ -558,7 +556,7 @@ body {
 .footer {
     text-align: center;
     padding: 40px 0;
-    color: var(--text-light);
+    color: var(--text-secondary);
     font-size: 0.9rem;
 }
 

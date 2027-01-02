@@ -14,8 +14,9 @@ function applyTranslations() {
     });
     document.documentElement.lang = getLang();
     document.title = t('title');
+    document.getElementById('themeBtn').setAttribute('aria-label', t('toggleTheme'));
     document.querySelectorAll('.lang-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.lang === getLang());
+        btn.setAttribute('aria-pressed', btn.dataset.lang === getLang());
     });
 }
 
@@ -48,9 +49,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    // A file dropped outside the upload area must not replace the page
+    for (const type of ['dragover', 'drop']) window.addEventListener(type, (e) => e.preventDefault());
+
     document.addEventListener('keydown', (e) => {
-        if (e.ctrlKey || e.metaKey) {
-            switch (e.key) {
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
+            switch (e.key.toLowerCase()) {
                 case 'o':
                     e.preventDefault();
                     app.el.fileInput.click();

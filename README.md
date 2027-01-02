@@ -69,7 +69,7 @@ The tool uses an iterative convergence approach:
 - **Smooth Animations**: Floating icons, progress bars with shimmer effects
 - **Hover Effects**: Interactive elements with smooth transitions
 - **Responsive Layout**: Adapts to desktop, tablet, and mobile screens
-- **Accessibility**: Keyboard shortcuts for common actions
+- **Accessibility**: Keyboard operation with shortcuts for common actions, progress announced to screen readers
 
 ## ⌨️ Keyboard Shortcuts
 

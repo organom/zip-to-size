@@ -4,6 +4,7 @@ export const TRANSLATIONS = {
     en: {
         title: 'ZipToSize - Compress images inside any archive to a target size',
         subtitle: 'Compress your images inside any archive to fit a given size',
+        toggleTheme: 'Toggle dark mode',
         dropArchive: 'Drop your archive here',
         orBrowse: 'or click to browse',
         supports: 'Supports: ZIP, RAR, 7z, TAR and more',
@@ -35,6 +36,7 @@ export const TRANSLATIONS = {
     pt: {
         title: 'ZipToSize - Comprimir imagens em qualquer arquivo para um tamanho alvo',
         subtitle: 'Comprima as suas imagens dentro de qualquer arquivo para um tamanho definido',
+        toggleTheme: 'Alternar modo escuro',
         dropArchive: 'Arraste o seu ficheiro aqui',
         orBrowse: 'ou clique para procurar',
         supports: 'Suporta: ZIP, RAR, 7z, TAR e mais',
@@ -51,7 +53,7 @@ export const TRANSLATIONS = {
         spaceSaved: 'Espaço Poupado',
         downloadBtn: 'Descarregar ZIP Comprimido',
         compressAnother: 'Comprimir Outro Ficheiro',
-        footer: '© 2025 ZipToSize by Ricardo Gomes. Todo o processamento é feito localmente no seu browser.',
+        footer: '© 2025 ZipToSize por Ricardo Gomes. Todo o processamento é feito localmente no seu browser.',
         loadingArchive: 'A carregar ficheiro...',
         extractingArchive: 'A extrair ficheiro...',
         analyzingImages: 'A analisar imagens...',
@@ -66,6 +68,7 @@ export const TRANSLATIONS = {
     de: {
         title: 'ZipToSize - Bilder in jedem Archiv auf eine Zielgröße komprimieren',
         subtitle: 'Komprimieren Sie Ihre Bilder in jedem Archiv auf eine gewünschte Zielgröße',
+        toggleTheme: 'Dunkelmodus umschalten',
         dropArchive: 'Archiv hier ablegen',
         orBrowse: 'oder zum Durchsuchen klicken',
         supports: 'Unterstützt: ZIP, RAR, 7z, TAR und mehr',
@@ -82,7 +85,7 @@ export const TRANSLATIONS = {
         spaceSaved: 'Eingesparter Speicher',
         downloadBtn: 'Komprimierte ZIP herunterladen',
         compressAnother: 'Weitere Datei komprimieren',
-        footer: '© 2025 ZipToSize by Ricardo Gomes. Alle Verarbeitungen erfolgen lokal in Ihrem Browser.',
+        footer: '© 2025 ZipToSize von Ricardo Gomes. Alle Verarbeitungen erfolgen lokal in Ihrem Browser.',
         loadingArchive: 'Archiv wird geladen...',
         extractingArchive: 'Archiv wird entpackt...',
         analyzingImages: 'Bilder werden analysiert...',

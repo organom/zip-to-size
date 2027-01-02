@@ -121,6 +121,11 @@ export class ImageCompressor {
 
     initializeEventListeners() {
         this.el.uploadArea.addEventListener('click', () => this.el.fileInput.click());
+        this.el.uploadArea.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            this.el.fileInput.click();
+        });
         this.el.uploadArea.addEventListener('dragover', (e) => { e.preventDefault(); this.el.uploadArea.classList.add('dragover'); });
         this.el.uploadArea.addEventListener('dragleave', (e) => { e.preventDefault(); this.el.uploadArea.classList.remove('dragover'); });
         this.el.uploadArea.addEventListener('drop', (e) => {
@@ -145,7 +150,7 @@ export class ImageCompressor {
         if (this.processing) return;
 
         if (!isSupportedArchive(file.name)) {
-            this.showError(t('errorUnsupported'));
+            alert(t('errorUnsupported'));
             return;
         }
 
@@ -162,7 +167,7 @@ export class ImageCompressor {
             this.showSection('processingSection');
 
             this.sourceZip = file.name.toLowerCase().endsWith('.zip')
-                ? await JSZip.loadAsync(file, { decodeFileName })
+                ? await JSZip.loadAsync(file, { decodeFileName, checkCRC32: true })
                 : await this.loadViaLibarchive(file);
             this.sanitizeEntries();
 
@@ -420,6 +425,7 @@ export class ImageCompressor {
         this.setTranslatedText(this.el.resultMessage, overTarget ? 'overTargetMsg' : 'successMsg');
 
         this.showSection('resultSection');
+        this.el.resultTitle.focus();
     }
 
     setTranslatedText(element, key, ...args) {
@@ -444,6 +450,7 @@ export class ImageCompressor {
     resetApplication() {
         this.resetState();
         this.showSection('uploadSection');
+        this.el.uploadArea.focus();
     }
 
     showError(message) {

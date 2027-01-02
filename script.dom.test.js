@@ -125,7 +125,8 @@ describe('translations', () => {
         expect(document.documentElement.lang).toBe('pt');
         expect(document.title).toBe('ZipToSize - Comprimir imagens em qualquer arquivo para um tamanho alvo');
         expect(document.querySelector('[data-i18n="downloadBtn"]').textContent).toBe('Descarregar ZIP Comprimido');
-        const active = [...document.querySelectorAll('.lang-btn.active')].map(b => b.dataset.lang);
+        expect($('themeBtn').getAttribute('aria-label')).toBe('Alternar modo escuro');
+        const active = [...document.querySelectorAll('.lang-btn[aria-pressed="true"]')].map(b => b.dataset.lang);
         expect(active).toEqual(['pt']);
     });
 
@@ -138,7 +139,7 @@ describe('translations', () => {
         expect(document.querySelector('[data-i18n="finalSize"]').textContent).toBe('Endgröße');
         expect(document.documentElement.lang).toBe('de');
         expect(localStorage.getItem('ziptosize-lang')).toBe('de');
-        const active = [...document.querySelectorAll('.lang-btn.active')].map(b => b.dataset.lang);
+        const active = [...document.querySelectorAll('.lang-btn[aria-pressed="true"]')].map(b => b.dataset.lang);
         expect(active).toEqual(['de']);
     });
 
@@ -181,6 +182,15 @@ describe('beforeunload', () => {
     });
 });
 
+describe('dropping a file outside the upload area', () => {
+    it.each(['dragover', 'drop'])('prevents the browser default for %s', async (type) => {
+        await boot();
+        const e = new Event(type, { bubbles: true, cancelable: true });
+        $('maxSize').dispatchEvent(e);
+        expect(e.defaultPrevented).toBe(true);
+    });
+});
+
 describe('keyboard shortcuts', () => {
     function press(key, mods) {
         const e = new KeyboardEvent('keydown', { key, cancelable: true, ...mods });
@@ -200,6 +210,15 @@ describe('keyboard shortcuts', () => {
         Object.defineProperty($('downloadBtn'), 'offsetParent', { get: () => document.body });
         const click = vi.spyOn($('downloadBtn'), 'click').mockImplementation(() => {});
         expect(press('s', { metaKey: true }).defaultPrevented).toBe(true);
+        expect(click).toHaveBeenCalledOnce();
+    });
+
+    it('works with Caps Lock on, but leaves Shift combinations to the browser', async () => {
+        await boot();
+        const click = vi.spyOn($('fileInput'), 'click').mockImplementation(() => {});
+        expect(press('O', { ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+        expect(click).not.toHaveBeenCalled();
+        expect(press('O', { ctrlKey: true }).defaultPrevented).toBe(true);
         expect(click).toHaveBeenCalledOnce();
     });
 

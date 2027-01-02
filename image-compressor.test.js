@@ -207,6 +207,14 @@ describe('upload area and file input events', () => {
         expect(click).toHaveBeenCalledOnce();
     });
 
+    it.each([['Enter', true], [' ', true], ['Tab', false]])('key %j opens the file picker: %s', (key, opens) => {
+        const click = vi.spyOn(app.el.fileInput, 'click').mockImplementation(() => {});
+        const e = new KeyboardEvent('keydown', { key, cancelable: true });
+        app.el.uploadArea.dispatchEvent(e);
+        expect(e.defaultPrevented).toBe(opens);
+        expect(click).toHaveBeenCalledTimes(opens ? 1 : 0);
+    });
+
     it('toggles the dragover class on dragover / dragleave', () => {
         const over = new Event('dragover', { cancelable: true });
         app.el.uploadArea.dispatchEvent(over);
@@ -274,10 +282,23 @@ describe('processFile', () => {
         vi.spyOn(app, 'showError');
     });
 
-    it('rejects non-ZIP files', async () => {
+    it('rejects an unsupported file and keeps the finished result', async () => {
+        app.finalZipBlob = new Blob(['z']);
+        app.showSection('resultSection');
         const file = new File(['data'], 'photo.jpg', { type: 'image/jpeg' });
         await app.processFile(file);
-        expect(app.showError).toHaveBeenCalledWith('errorUnsupported');
+        expect(alert).toHaveBeenCalledWith('errorUnsupported');
+        expect(app.finalZipBlob).not.toBeNull();
+        expect(app.el.resultSection.style.display).toBe('');
+    });
+
+    it('shows an error for a damaged entry that is stored uncompressed', async () => {
+        const zip = new JSZip();
+        zip.file('a.jpg', 'abc');
+        const data = await zip.generateAsync({ type: 'uint8array' });
+        data[30 + 'a.jpg'.length] ^= 1;
+        await app.processFile(new File([data], 'damaged.zip'));
+        expect(app.showError).toHaveBeenCalledWith('errorProcessing');
     });
 
     it.each(['Photos.ZIP', 'Photos.zip'])('loads %s via JSZip, fills file info and compresses', async (name) => {
